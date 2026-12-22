@@ -1,0 +1,9 @@
+.agents/
+.kata.toml
+.kata.local.toml
+node_modules/
+dist/
+coverage/
+*.tgz
+.env*
+.venv/
