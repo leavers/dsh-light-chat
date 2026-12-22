@@ -161,6 +161,26 @@ test("an interrupted search resumes inside a large immutable row while the tail 
 	}
 	assert.fail("No progress across publications");
 });
+test("a changing earlier row cannot evict an interrupted search in a later row", async (t) => {
+	let now = 0;
+	t.mock.method(performance, "now", () => {
+		now += 3;
+		return now;
+	});
+	const search = createSearch("needle");
+	const large = { ...row, text: `${"x".repeat(131072)}needle` };
+	for (let i = 0; i < 12; i++) {
+		const controller = new AbortController();
+		const index = indexRows([{ ...row, key: "head", text: String(i) }, large]);
+		const pending = search.scan(index, controller.signal);
+		controller.abort();
+		const hits = await pending;
+		if (!hits) continue;
+		assert.deepEqual(hits.at(0), { key: "a", offset: 131072, length: 6 });
+		return;
+	}
+	assert.fail("The earlier row replaced the unfinished search");
+});
 test("partial search follows a growing row, but never carries offsets through a rewrite", async (t) => {
 	let now = 0;
 	t.mock.method(performance, "now", () => {

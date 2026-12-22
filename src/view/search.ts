@@ -84,32 +84,40 @@ function pause(signal: AbortSignal) {
 	});
 }
 
-/** Each cache belongs to just one query. Immutable rows can be reused across appends. */
-export function createSearch(query: string) {
-	const term = fold(query);
+/** Keep unfinished work per row even when another row changes earlier in the same snapshot. */
+function rowScans(term: string) {
 	const seen = new WeakMap<Row, RowHits>();
-	let partial: { row: Row; cursor: ReturnType<typeof scan>; signal: AbortSignal } | undefined;
+	const partial = new Map<string, { text: string; cursor: ReturnType<typeof scan>; signal: AbortSignal }>();
 	/** Only an aborted scan can hand off its cursor. Never reuse offsets across a rewrite. */
 	function* resume(row: Row, signal?: AbortSignal): Generator<void, RowHits> {
 		const text = row.text;
-		const prior = partial;
-		const cursor =
-			prior?.signal.aborted && prior.row.key === row.key && text.startsWith(prior.row.text)
-				? prior.cursor
-				: scan(text, term);
-		partial = signal ? { row, cursor, signal } : undefined;
+		const prior = partial.get(row.key);
+		const cursor = prior?.signal.aborted && text.startsWith(prior.text) ? prior.cursor : scan(text, term);
+		if (signal) partial.set(row.key, { text, cursor, signal });
 		for (;;) {
 			const part = cursor.next(text);
 			if (part.done) {
 				seen.set(row, part.value);
-				if (partial?.cursor === cursor) partial = undefined;
+				if (partial.get(row.key)?.cursor === cursor) partial.delete(row.key);
 				return part.value;
 			}
 			yield;
 		}
 	}
+	/** Drop incomplete results when a history replacement removes or invalidates their rows. */
+	function prune(index: Index) {
+		for (const key of partial.keys()) if (index.ambiguous || !index.map.has(key)) partial.delete(key);
+	}
+	return { seen, resume, prune };
+}
+
+/** Each cache belongs to just one query. Immutable rows can be reused across appends. */
+export function createSearch(query: string) {
+	const term = fold(query);
+	const { seen, resume, prune } = rowScans(term);
 	/** Share the same iterator between static lookups and the live reader. */
 	function* pages(index: Index, signal?: AbortSignal): Generator<void, Hits> {
+		prune(index);
 		let length = 0;
 		let remaining = index.map.size;
 		const ranges: { key: string; start: number; result: RowHits }[] = [];
