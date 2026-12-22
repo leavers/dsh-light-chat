@@ -1,0 +1,9 @@
+[common]
+excludes = [".agents/", "node_modules/", "dist/", ".venv/"]
+
+[directory-structure]
+max-code-files = 10
+excludes = ["tests", "tests/**"]
+
+[comment-coverage]
+excludes = ["tests/**"]

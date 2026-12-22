@@ -1,0 +1,6 @@
+{
+	"name": "perf-fixture",
+	"type": "module",
+	"exports": "./index.mjs",
+	"private": true
+}

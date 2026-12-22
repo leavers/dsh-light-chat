@@ -1,0 +1,6 @@
+{
+	"name": "local-loop",
+	"type": "module",
+	"main": "./index.mjs",
+	"version": "1.0.0"
+}
