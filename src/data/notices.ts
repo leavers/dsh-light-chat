@@ -84,8 +84,10 @@ export function readNotice(kind: string, read: () => unknown): Notice | undefine
 			return notice("Output token limit reached");
 		case "inherited-history":
 			return notice("Inherited history");
-		case "unknown":
-			return { ...notice((read() as { type: string }).type), kind: "other" };
+		case "unknown": {
+			const title = (read() as { type: string }).type;
+			return { ...notice(title), title, kind: "other" };
+		}
 		default:
 			return undefined;
 	}

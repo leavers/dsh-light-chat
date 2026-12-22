@@ -14,6 +14,7 @@ import {
 	rowFocus,
 	selectedReply,
 } from "./focus.mjs";
+import { markdown, sameRow } from "./same-row.mjs";
 
 const base = 80;
 const lines = 105;
@@ -21,11 +22,11 @@ const result = "sample result abcdefghijklmnopqrstuvwxyz 12345678\n";
 const homePrefix = "/tmp/dsh-reader-";
 
 /** Always shut down the isolated web host before disposing of its temporary home. */
-async function openReader(t) {
+async function openReader(t, markdown) {
 	const home = await mkdtemp(homePrefix);
 	const trial = {
 		home,
-		config: { base, active: 0, lines, batches: 0, virtual: true },
+		config: { base, active: 0, lines, batches: 0, virtual: true, markdown },
 		bundle: process.env.VIRTUAL_PACKAGE ?? fileURLToPath(new URL("../../", import.meta.url)),
 		cleanups: [],
 		log: "",
@@ -161,14 +162,25 @@ async function interact(page, size) {
 		copied,
 		`bash\n{"description":"Check sample 1 file 0","command":"true"}\n${result.repeat(lines)}`,
 	);
-	await reader.getByRole("button", { name: /^(Latest|回到最新)/ }).click();
-	await last.locator("[aria-expanded=false]").waitFor();
-	await page.waitForFunction(() => {
-		const root = document.querySelector("[data-virtual-scroll]");
-		return root && Math.abs(root.scrollHeight - root.clientHeight - root.scrollTop) < 2;
-	});
+	for (let attempt = 0; attempt < 2; attempt++) {
+		if (attempt) await reader.locator("[data-virtual-scroll]").evaluate((el) => el.scrollTo(0, 0));
+		await reader.getByRole("button", { name: /^(Latest|回到最新)/ }).click();
+		await last.locator("[aria-expanded=false]").waitFor();
+		await page.waitForFunction(() => {
+			const root = document.querySelector("[data-virtual-scroll]");
+			return root && Math.abs(root.scrollHeight - root.clientHeight - root.scrollTop) < 2;
+		});
+	}
 	assert.equal(await reader.getByRole("searchbox").inputValue(), "");
 	assert.equal(await reader.locator("mark").count(), 0);
+	const unique = "Check sample 4 file 0";
+	const input = reader.getByRole("searchbox");
+	await input.fill(unique);
+	await visibleMark(page, unique);
+	await reader.locator("[data-virtual-scroll]").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+	await reader.locator("mark").waitFor({ state: "detached" });
+	await input.press("Enter");
+	await visibleMark(page, unique);
 }
 
 test("search collapsed tool output, highlight in the viewport, copy the full row and return to latest", async (t) => {
@@ -198,5 +210,11 @@ test("search focus and selection", async (t) => {
 		idleFold(page, visibleMark),
 	);
 	await t.test("enabling idle folding keeps selected text visible", () => selectedReply(page, visibleMark));
+	trial.controller.signal.throwIfAborted();
+});
+
+test("restore a searched row after its highlighted body is replaced", async (t) => {
+	const { page, trial } = await openReader(t, markdown);
+	await sameRow(t, page, visibleMark);
 	trial.controller.signal.throwIfAborted();
 });

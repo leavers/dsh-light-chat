@@ -20,15 +20,49 @@ export function handoff(input: HTMLInputElement, preserve: (key: string) => void
 	return () => view?.removeEventListener("focusout", leaving, true);
 }
 
+/** Highlighting replaces the body but leaves its pinned row in place. Record positions before that mutation. */
+function address(node: Node) {
+	const row = node.parentElement?.closest("[data-virtual-step]");
+	if (!row) return () => (node.isConnected ? node : null);
+	const path: number[] = [];
+	for (let child = node; child !== row && child.parentNode; child = child.parentNode)
+		path.unshift(Array.prototype.indexOf.call(child.parentNode.childNodes, child));
+	const text = node.textContent;
+	const href = node instanceof HTMLAnchorElement ? node.href : undefined;
+	return () => {
+		if (!row.isConnected) return null;
+		if (row.contains(node)) return node;
+		let result: Node = row;
+		for (const index of path) {
+			if (!result.childNodes[index]) return null;
+			result = result.childNodes[index];
+		}
+		if (result.nodeName !== node.nodeName || result.textContent !== text) return null;
+		if (result instanceof HTMLAnchorElement && result.href !== href) return null;
+		return result;
+	};
+}
+
+/** A live range collapses when its descendants are removed, so keep both directional endpoints. */
+function endpoint(node: Node, offset: number) {
+	const resolve = address(node);
+	return () => {
+		const current = resolve();
+		if (!current || offset > (current instanceof Text ? current.length : current.childNodes.length)) return;
+		return { node: current, offset };
+	};
+}
+
 /** Only restore a selection that belongs to the editor or this reader's transcript. */
 function snapshot(node: HTMLElement | null, scroll: HTMLElement | null) {
 	const selection = window.getSelection();
-	if (!selection?.rangeCount) return;
-	const range = selection.getRangeAt(0).cloneRange();
-	const root = node?.contains(range.commonAncestorContainer) ? node : scroll;
+	if (!selection?.rangeCount || !selection.anchorNode || !selection.focusNode) return;
+	const range = selection.getRangeAt(0);
+	const root = scroll?.contains(range.commonAncestorContainer) ? scroll : node;
 	if (!root?.contains(range.commonAncestorContainer)) return;
-	const backwards = selection.anchorNode === range.endContainer && selection.anchorOffset === range.endOffset;
-	return { root, range, backwards };
+	const anchor = endpoint(selection.anchorNode, selection.anchorOffset);
+	const focus = endpoint(selection.focusNode, selection.focusOffset);
+	return { root, range, anchor, focus };
 }
 
 /** Preserve every selected row, including intermediate rows without a selection endpoint. */
@@ -42,19 +76,18 @@ export function capture(control: HTMLElement, from: EventTarget | null) {
 		if (row.dataset.key && (row.contains(node) || selected?.range.intersectsNode(row)))
 			keys.push(row.dataset.key);
 	}
-	return { node, selected, keys };
+	return { node: node && address(node), selected, keys };
 }
 
-/** A DOM Range is ordered, so reconstruct the anchor and focus for backward selections. */
+/** Resolve against the committed unhighlighted DOM and keep the original direction. */
 function restore({ node, selected }: ReturnType<typeof capture>) {
-	if (node?.isConnected) node.focus({ preventScroll: true });
+	const target = node?.();
+	if (target instanceof HTMLElement) target.focus({ preventScroll: true });
 	if (!selected) return;
-	const { root, range, backwards } = selected;
-	if (!root.isConnected || !root.contains(range.commonAncestorContainer)) return;
-	const { startContainer, startOffset, endContainer, endOffset } = range;
-	const selection = window.getSelection();
-	if (backwards) selection?.setBaseAndExtent(endContainer, endOffset, startContainer, startOffset);
-	else selection?.setBaseAndExtent(startContainer, startOffset, endContainer, endOffset);
+	const a = selected.anchor();
+	const b = selected.focus();
+	if (!a || !b || !selected.root.contains(a.node) || !selected.root.contains(b.node)) return;
+	window.getSelection()?.setBaseAndExtent(a.node, a.offset, b.node, b.offset);
 }
 
 /** Return focus once, letting the list take ownership of the restored selection. */
@@ -69,9 +102,11 @@ export function returnFocus(
 	if (source?.selected && !source.node) control.blur();
 	if (source) restore(source);
 	// The list learns about restored selections from an asynchronous selectionchange.
-	if (source?.keys.length && source.selected) {
-		requestAnimationFrame(() => {
+	if (source?.keys.length && source.selected && window.getSelection()?.isCollapsed === false) {
+		const complete = () => {
 			if (!origin.current) release();
-		});
+		};
+		document.addEventListener("selectionchange", complete, { once: true });
+		return () => document.removeEventListener("selectionchange", complete);
 	} else release();
 }

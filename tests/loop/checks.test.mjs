@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
-import { canonicalize, compare } from "./checks.mjs";
+import { canonicalize, compare, verify } from "./checks.mjs";
 
 function sample() {
 	const home = `/tmp/loop-${randomUUID()}`;
-	const callId = randomUUID();
+	const callId = "read-one";
 	const request = {
 		messages: [
 			{ role: "system", content: "system instructions" },
@@ -62,6 +62,86 @@ test("First Chat difference includes its checkpoint, row and both synthetic valu
 	actual.chat[0].rows[0].step = 4;
 	actual.chat[0].rows[0].content[0].text = "changed";
 	assert.throws(() => compare(actual, expected), /native.chat.0.rows.0.step.*3.*4/);
+});
+
+test("Removing the middle Chat row reports the first shift and two sanitized samples", () => {
+	const rows = ["accepted", "denied", "choose"].map((callId) => ({
+		kind: "tool-call",
+		callId,
+		turn: 2,
+		step: 3,
+		content: [{ text: "do not dump raw text" }],
+	}));
+	const expected = { chat: [{ target: { text: "Checkpoint reached" }, rows }] };
+	const actual = structuredClone(expected);
+	actual.chat[0].rows.splice(1, 1);
+	assert.throws(
+		() => compare(actual, expected),
+		(error) => {
+			assert.match(error.message, /native.chat.0.rows.1.callId/);
+			assert.match(
+				error.message,
+				/Checkpoint reached.*"row":2.*"expected":\{.*"callId":"denied".*"actual":\{.*"callId":"choose"/,
+			);
+			assert.doesNotMatch(error.message, /do not dump/);
+			return true;
+		},
+	);
+});
+
+test("Broken baseline retains the first missing event and the next actual event before A/B starts", () => {
+	const data = { callId: "choose", name: "ask_user_question", arguments: "private arguments" };
+	assert.throws(
+		() => verify({ events: [{ type: "tool/call", data }] }),
+		(error) => {
+			assert.match(error.message, /native.events.0.*read-one.*choose/);
+			assert.doesNotMatch(error.message, /private arguments/);
+			return true;
+		},
+	);
+});
+
+test("An incomplete native baseline emits a safe sample even when verification cannot read it", () => {
+	assert.throws(
+		() => verify({ events: [{ data: { text: "private body" } }] }),
+		(error) => {
+			assert.match(error.message, /native.events.*digest/);
+			assert.doesNotMatch(error.message, /private body/);
+			return true;
+		},
+	);
+});
+
+test("UUIDs in tool definitions and business fields stay literal", () => {
+	const projectId = randomUUID();
+	const business = { id: randomUUID(), projectId: randomUUID(), sourceCommandId: "cmd-12345678-fixture" };
+	const trace = {
+		requests: [
+			{
+				messages: [{ role: "assistant", content: [{ type: "tool-call", arguments: business }] }],
+				tools: [{ inputSchema: { default: { projectId } } }],
+				toolHistory: [{ arguments: business }],
+			},
+		],
+		events: [{ type: "tool/call", data: { args: business } }],
+		files: { id: randomUUID() },
+	};
+	const changed = structuredClone(trace);
+	changed.requests[0].tools[0].inputSchema.default.projectId = randomUUID();
+	assert.throws(
+		() => compare(canonicalize(changed), canonicalize(trace)),
+		/tools.0.inputSchema.default.projectId/,
+	);
+	assert.deepEqual(canonicalize(trace), trace);
+});
+
+test("Tool history update IDs follow their message but never alter nested data", () => {
+	const id = randomUUID();
+	const update = { messageId: id, arguments: { messageId: randomUUID() } };
+	const trace = { requests: [{ messages: [{ role: "assistant", id }], toolHistory: { updates: [update] } }] };
+	const [request] = canonicalize(trace).requests;
+	assert.equal(request.toolHistory.updates[0].messageId, request.messages[0].id);
+	assert.deepEqual(request.toolHistory.updates[0].arguments, update.arguments);
 });
 
 test("Fresh run IDs compare equal, while reordered messages, broken call links and changed payloads fail", () => {

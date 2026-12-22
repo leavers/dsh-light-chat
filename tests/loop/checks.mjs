@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { isDeepStrictEqual } from "node:util";
+import { compare, verifySection } from "./difference.mjs";
+
+export { compare };
 
 function sectionText(kind, { name, text }, home, origin) {
 	if (kind === "time-context" && name === "time-context")
@@ -39,21 +41,41 @@ function resultPath(callId, content, home, meta) {
 	if (meta?.path === path) meta.path = `$HOME/main/${name}`;
 }
 
+// Only envelope IDs are ephemeral. Tool call IDs, schemas, inputs and outputs are script data.
 function withStableIds(trace) {
 	const ids = new Map();
 	function stable(id) {
 		if (!ids.has(id)) ids.set(id, ids.size);
 		return `#${ids.get(id)}`;
 	}
-	return JSON.parse(
-		JSON.stringify(trace, (key, value) => {
-			if (typeof value !== "string") return value;
-			if (/^(id|\w+Id)$/.test(key) && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(value))
-				return stable(value);
-			if (key === "sourceCommandId") return value.replace(/^cmd-[a-f0-9]{8}(?=-)/, stable);
-			return value;
-		}),
-	);
+	function uuid(object, key) {
+		if (/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(object[key])) object[key] = stable(object[key]);
+	}
+	function sourceIds(source) {
+		if (source?.kind === "user") uuid(source, "rpcId");
+		if (source?.kind === "subagent-settled") uuid(source, "senderSessionId");
+		if (source?.kind !== "compact-checkpoint") return;
+		uuid(source, "compactionId");
+		if (source.sourceCommandId)
+			source.sourceCommandId = source.sourceCommandId.replace(/^cmd-[a-f0-9]{8}(?=-)/, stable);
+	}
+	const result = JSON.parse(JSON.stringify(trace));
+	for (const request of result.requests) {
+		uuid(request, "sessionId");
+		for (const update of request.toolHistory?.updates ?? []) uuid(update, "messageId");
+	}
+	for (const message of result.requests.flatMap((request) => request.messages)) {
+		uuid(message, "id");
+		if (message.role === "user") sourceIds(message.source);
+	}
+	for (const { type, data } of result.events ?? []) {
+		if (type === "tool/result") uuid(data.message, "id");
+	}
+	for (const row of result.chat?.flatMap((checkpoint) => checkpoint.rows) ?? []) {
+		if (row.kind === "user") uuid(row, "messageId");
+		if (["user", "turn-trigger"].includes(row.kind)) sourceIds(row.source);
+	}
+	return result;
 }
 
 export function canonicalize(trace, home, origin) {
@@ -87,13 +109,27 @@ function verifyEvents(events) {
 		["missing", "read", true],
 		["child", "subagent", false],
 	];
-	assert.equal(tools.length, expected.length * 2);
-	for (const [i, [id, name, isError]] of expected.entries()) {
+	const observed = tools.map(({ type, data }) =>
+		type === "tool/call"
+			? { type, callId: data.callId, name: data.name }
+			: { type, callId: data.message?.toolCallId, isError: data.message?.isError },
+	);
+	compare(
+		observed,
+		expected.flatMap(([callId, name, isError]) => [
+			{ type: "tool/call", callId, name },
+			{ type: "tool/result", callId, isError },
+		]),
+		"native.events",
+	);
+	for (let i = 0; i < expected.length; i++) {
 		const call = tools[i * 2].data;
 		const result = tools[i * 2 + 1].data;
-		assert.deepEqual([call.callId, call.name], [id, name]);
-		assert.deepEqual([result.message.toolCallId, result.message.isError], [id, isError]);
-		assert.deepEqual([result.turn, result.step], [call.turn, call.step]);
+		compare(
+			{ turn: result.turn, step: result.step },
+			{ turn: call.turn, step: call.step },
+			`native.events.${i * 2 + 1}`,
+		);
 	}
 	const reasons = events
 		.filter((e) => e.type === "turn/end" && e.data.reason.kind !== "completed")
@@ -103,18 +139,24 @@ function verifyEvents(events) {
 
 function verifyChat(chat, events, compact) {
 	assert.equal(chat.length, 12);
-	assert.deepEqual(chat[6], chat[7], "Reload changed the interrupted stream before Stop");
+	compare(chat[7], chat[6], "native.chat.7");
 	const rows = chat.at(-1).rows;
 	const calls = rows.filter((node) => node.kind === "tool-call");
 	const results = events.filter((event) => event.type === "tool/result");
-	assert.equal(calls.length, results.length);
-	for (const [i, { data }] of results.entries()) {
-		const { callId, turn, step, content } = calls[i];
-		assert.deepEqual(
-			[callId, turn, step, content],
-			[data.message.toolCallId, data.turn, data.step, data.message.content],
-		);
-	}
+	const target = chat.at(-1).target;
+	compare(
+		{ target, rows: calls.map(({ callId, turn, step, content }) => ({ callId, turn, step, content })) },
+		{
+			target,
+			rows: results.map(({ data }) => ({
+				callId: data.message.toolCallId,
+				turn: data.turn,
+				step: data.step,
+				content: data.message.content,
+			})),
+		},
+		"native.chat.11.tools",
+	);
 	assert.equal(
 		rows.some((node) => node.compacted),
 		compact,
@@ -123,9 +165,13 @@ function verifyChat(chat, events, compact) {
 }
 
 export function verify({ requests, events, files, chat }, compact) {
-	verifyEvents(events);
-	verifyChat(chat, events, compact);
-	assert.deepEqual(files, { "accepted.txt": "accepted", "seed.txt": "Known result" });
+	verifySection("events", events, () => verifyEvents(events));
+	verifySection("chat", chat, () => verifyChat(chat, events, compact));
+	compare(files, { "accepted.txt": "accepted", "seed.txt": "Known result" }, "native.files");
+	verifySection("requests", requests, () => verifyRequests(requests, compact));
+}
+
+function verifyRequests(requests, compact) {
 	assert.equal(requests.length, compact ? 17 : 16);
 	const first = requests[0];
 	assert.equal(first.messages[0].role, "system");
@@ -156,13 +202,4 @@ export function verify({ requests, events, files, chat }, compact) {
 	assert.match(after, /Summary marker/);
 	assert.match(after, /After compaction/);
 	assert.doesNotMatch(after, /Known result/);
-}
-
-export function compare(actual, expected, path = "native") {
-	if (isDeepStrictEqual(actual, expected)) return;
-	if (actual && expected && typeof actual === "object" && typeof expected === "object") {
-		assert.equal(Array.isArray(actual), Array.isArray(expected), path);
-		assert.deepEqual(Object.keys(actual).sort(), Object.keys(expected).sort(), path);
-		for (const key of Object.keys(expected)) compare(actual[key], expected[key], `${path}.${key}`);
-	} else assert.equal(actual, expected, `${path} ${JSON.stringify({ expected, actual })}`);
 }

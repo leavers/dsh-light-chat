@@ -22,9 +22,10 @@ function matches(node, { text, status, callId }) {
 
 // The only clock here guards a hung test. Publication of the named event releases the barrier.
 function checkpoint(source, target) {
+	let stop;
+	let timeout;
 	return new Promise((resolve, reject) => {
-		const timeout = setTimeout(() => {
-			stop();
+		timeout = setTimeout(() => {
 			reject(new Error(`Missing Chat checkpoint ${JSON.stringify(target)}`));
 		}, 10000);
 		function read() {
@@ -38,12 +39,13 @@ function checkpoint(source, target) {
 				!rows.some((node) => node.kind === "turn-tail" && node.turn === match.turn)
 			)
 				return;
-			clearTimeout(timeout);
-			stop();
 			resolve(rows);
 		}
-		const stop = source.subscribe(read);
+		stop = source.subscribe(read);
 		read();
+	}).finally(() => {
+		clearTimeout(timeout);
+		stop?.();
 	});
 }
 

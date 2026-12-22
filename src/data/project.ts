@@ -70,7 +70,7 @@ function rowsFor(node: ChatNode): readonly Row[] {
 	}
 	if (["system-prompt", "turn-process", "turn-tail"].includes(node.kind)) return [];
 	const notice = readNotice(node.kind, () => node.data);
-	return [{ ...base, ...(notice ?? { kind: "other", text: node.kind }) }];
+	return [{ ...base, ...(notice ?? { kind: "other", title: node.kind, text: node.kind }) }];
 }
 
 /** Read visible nodes in Chat order, returning no rows before the first publication. */

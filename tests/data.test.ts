@@ -197,6 +197,7 @@ test("retain command output, compaction counts, provider errors and notices with
 	assert.match(rows[5].text, /5.*5200/);
 	assert.equal(rows[6].text, "remember");
 	assert.equal(rows[7].text, "test/extension");
+	assert.equal(rows[7].title, "test/extension");
 	assert.ok(!JSON.stringify(rows).includes("internal"));
 });
 
@@ -278,6 +279,7 @@ test("show a registered extension by name without reading its opaque fields", ()
 	};
 	const entries = project(snapshot(visible));
 	assert.equal(entries[0].kind, "other");
+	assert.equal(entries[0].title, "sample/card");
 	assert.equal(entries[0].text, "sample/card");
 });
 test("a replacement with the same key and a different anchor gets a distinct display identity", () => {

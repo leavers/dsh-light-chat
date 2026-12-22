@@ -24,7 +24,7 @@ import type { Jump } from "../window/position.ts";
 import { createEntry } from "./entry.tsx";
 import { createFind } from "./find.tsx";
 import { createHistory, type History } from "./history.tsx";
-import { appended, createSearch, indexRows } from "./index.ts";
+import { appended, createSearch, type Hits, indexRows } from "./index.ts";
 import { capture, returnFocus } from "./origin.ts";
 /** Session-scoped read operations. No prompt, queue or approval capability. */
 export type ReaderHost = {
@@ -79,14 +79,7 @@ function createToolbar(React: typeof import("react"), options: ReturnType<typeof
 				/>
 				{session && <Earlier session={session} zh={zh} />}
 				{!bottom && (
-					<button
-						type="button"
-						className="vc-btn"
-						onClick={() => {
-							search("");
-							latest();
-						}}
-					>
+					<button type="button" className="vc-btn" onClick={latest}>
 						{zh ? "回到最新" : "Latest"}
 						{unread > 0 ? ` +${unread}` : ""} ↓
 					</button>
@@ -224,6 +217,30 @@ function subscriptions() {
 	};
 }
 
+/** The reader owns only the projection of the current session. */
+type RowIndex = ReturnType<typeof indexRows>;
+const emptyHits: Hits = { length: 0, at: () => undefined };
+
+/** Discard stale scans, but keep the current highlight in place while indexing new arrivals. */
+function useResults(React: typeof import("react"), index: RowIndex, query: string, pos: number) {
+	const lookup = React.useMemo(() => (query ? createSearch(query) : null), [query]);
+	const [result, save] = React.useState<{ lookup: typeof lookup; index: RowIndex; hits: Hits }>();
+	React.useEffect(() => {
+		if (!lookup || index.ambiguous) {
+			save(undefined);
+			return;
+		}
+		const controller = new AbortController();
+		void lookup.scan(index, controller.signal).then((hits) => {
+			if (!controller.signal.aborted && hits) save({ lookup, index, hits });
+		});
+		return () => controller.abort();
+	}, [lookup, index]);
+	const hits = !index.ambiguous && result?.lookup === lookup ? result.hits : emptyHits;
+	const hit = hits.at(pos % hits.length);
+	return { hits, hit: hit && result?.index.map.get(hit.key) === index.map.get(hit.key) ? hit : undefined };
+}
+
 /** Anchor unread counts to a stable row and derive each search jump from the current projection. */
 function useNavigation(React: typeof import("react"), index: ReturnType<typeof indexRows>, bottom: boolean) {
 	const [end, go] = React.useState<Jump>(null);
@@ -237,17 +254,19 @@ function useNavigation(React: typeof import("react"), index: ReturnType<typeof i
 		setQuery(q);
 		go(null);
 	}
-	const [pos, select] = React.useState(0);
-	const lookup = React.useMemo(() => createSearch(query), [query]);
-	const hits = React.useMemo(() => lookup(index), [lookup, index]);
-	const hit = hits.at(pos % hits.length);
+	const [{ pos, sequence }, navigate] = React.useState({ pos: 0, sequence: 0 });
+	/** Enter navigates again even when there is only one hit. */
+	function select(pos: number) {
+		navigate((previous) => ({ pos, sequence: previous.sequence + 1 }));
+	}
+	const { hits, hit } = useResults(React, index, query, pos);
 	const tail = React.useRef<string>(undefined);
 	const [unread, setUnread] = React.useState(0);
 	React.useLayoutEffect(() => {
 		if (bottom || !tail.current || !index.map.has(tail.current)) tail.current = index.tail;
 		setUnread(appended(index, tail.current));
 	}, [bottom, index]);
-	const jump = hit ? { key: hit.key, seq: hit.offset } : end;
+	const jump = hit ? { key: hit.key, seq: sequence } : end;
 	const controls = {
 		query,
 		hits,
@@ -256,7 +275,10 @@ function useNavigation(React: typeof import("react"), index: ReturnType<typeof i
 		select,
 		preserve,
 		unread,
-		latest: () => go((last) => ({ key: "$end", seq: (last?.seq ?? 0) + 1 })),
+		latest: () => {
+			setQuery("");
+			go((last) => ({ key: "$end", seq: (last?.seq ?? 0) + 1 }));
+		},
 	};
 	return { controls, pinned, hit, jump };
 }

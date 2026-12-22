@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Row } from "../src/data/project.ts";
-import { excerpt, indexRows, matches } from "../src/view/index.ts";
+import { createSearch, excerpt, indexRows, matches } from "../src/view/index.ts";
 
 const row: Row = {
 	key: "a",
@@ -61,6 +61,15 @@ test("oversized literal queries remain searchable and never disable the reader",
 	assert.equal(matches(indexRows([row]), query).length, 0);
 	assert.equal(matches(indexRows([{ ...row, text: `a-${query}` }]), query).at(0)?.offset, 2);
 });
+test("oversized case-insensitive literals keep Unicode boundaries and original offsets", () => {
+	const query = `${"x".repeat(4095)}🟢kΣ[?]${"ABC".repeat(12000)}`;
+	const body = `${"X".repeat(4095)}🟢Kς[?]${"abc".repeat(12000)}`;
+	const prefix = "İ…🧪";
+	const hits = matches(indexRows([{ ...row, text: prefix + body + body }]), query);
+	assert.equal(hits.length, 2);
+	assert.deepEqual(hits.at(1), { key: "a", offset: prefix.length + query.length, length: query.length });
+	assert.equal(matches(indexRows([{ ...row, text: `${body.slice(0, -1)}?` }]), query).length, 0);
+});
 test("a conflicting snapshot releases all previously mounted identities until repaired", () => {
 	const index = indexRows([{ ...row, text: "different" }, row]);
 	assert.equal(index.map.has(row.key), false);
@@ -69,7 +78,6 @@ test("a conflicting snapshot releases all previously mounted identities until re
 	assert.equal(matches(indexRows([row]), "界").at(0)?.key, row.key);
 });
 test("active searches index an unchanged body once when the conversation grows", async () => {
-	const { createSearch } = await import("../src/view/index.ts");
 	let reads = 0;
 	const old = {
 		...row,
@@ -86,6 +94,44 @@ test("active searches index an unchanged body once when the conversation grows",
 	assert.equal(b.at(59999)?.offset, 59999);
 	assert.equal(b.at(60000)?.key, "b");
 	assert.equal(reads, 1);
+});
+test("an aborted search yields before reading every row and can reuse completed work", async () => {
+	const lookup = createSearch("x");
+	let reads = 0;
+	const rows = Array.from({ length: 2000 }, (_, i) => ({
+		...row,
+		key: String(i),
+		get text() {
+			reads++;
+			return "X".repeat(5000);
+		},
+	}));
+	const index = indexRows(rows);
+	const controller = new AbortController();
+	const pending = lookup.scan(index, controller.signal);
+	assert.ok(reads < rows.length);
+	controller.abort();
+	const stopped = reads;
+	assert.equal(await pending, undefined);
+	assert.equal(await lookup.scan(index, controller.signal), undefined);
+	assert.equal(reads, stopped);
+	const hits = await lookup.scan(index, new AbortController().signal);
+	assert.equal(hits?.length, 10000000);
+	assert.deepEqual(hits?.at(9999999), { key: "1999", offset: 4999, length: 1 });
+	assert.deepEqual(lookup(index).at(5000), { key: "1", offset: 0, length: 1 });
+	assert.equal(reads, rows.length);
+});
+test("paged search returns the same source slices as literal Unicode matching", async () => {
+	const text = `${"🟢".repeat(16383)}xΣ🙌Z${"zZ_".repeat(40000)}KkSſßẞİi`;
+	for (const term of ["Σ🙌z", "z", "ZZ", "🟢", "🟢🟢🟢", "K", "S", "ß", "İ", "i", "notfound"]) {
+		const expected = [...text.matchAll(new RegExp(term, "igu"))].map((m) => m.index);
+		const index = indexRows([{ ...row, text }]);
+		const hits = await createSearch(term).scan(index, new AbortController().signal);
+		assert.equal(hits?.length, expected.length, term);
+		for (let i = expected.length - 1; i >= 0; i -= 103)
+			assert.deepEqual(hits?.at(i), { key: row.key, offset: expected[i], length: term.length });
+		for (const bad of [-1, 1.5, Number.NaN, expected.length]) assert.equal(hits?.at(bad), undefined);
+	}
 });
 test("a history prepend does not increase unread counts and a missing anchor is discarded", async () => {
 	const { appended } = await import("../src/view/index.ts");

@@ -12,10 +12,24 @@ type FindProps = {
 	preserve: (key?: string | readonly string[]) => void;
 };
 
+/** Wait for the reader to replace its highlight before restoring a link or range inside it. */
+function useOrigin(React: typeof import("react"), preserve: FindProps["preserve"]) {
+	const origin = React.useRef<ReturnType<typeof capture> | null>(null);
+	const [closing, close] = React.useState<HTMLElement | null>(null);
+	React.useLayoutEffect(() => {
+		if (!closing) return;
+		return returnFocus(closing, origin, () => {
+			preserve();
+			close(null);
+		});
+	}, [closing, preserve]);
+	return { origin, close };
+}
+
 /** Keep keyboard navigation inside the search box, away from the official composer. */
 export function createFind(React: typeof import("react")) {
 	return function Find({ zh, query, search, select, pos, hits, preserve }: FindProps) {
-		const origin = React.useRef<ReturnType<typeof capture> | null>(null);
+		const { origin, close } = useOrigin(React, preserve);
 		const bind = React.useCallback(
 			(input: HTMLInputElement | null) => (input ? handoff(input, preserve) : undefined),
 			[preserve],
@@ -28,6 +42,7 @@ export function createFind(React: typeof import("react")) {
 			"data-virtual-find": "",
 			onFocus(event: FocusEvent<HTMLElement>) {
 				if (withinSearch(event.currentTarget, event.relatedTarget)) return;
+				close(null);
 				origin.current = capture(event.currentTarget, event.relatedTarget);
 				preserve(origin.current.keys.length ? origin.current.keys : undefined);
 			},
@@ -46,7 +61,7 @@ export function createFind(React: typeof import("react")) {
 				event.preventDefault();
 				event.stopPropagation();
 				search("");
-				returnFocus(event.currentTarget, origin, preserve);
+				close(event.currentTarget);
 			},
 		};
 		return (

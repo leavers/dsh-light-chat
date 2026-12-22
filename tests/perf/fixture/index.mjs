@@ -11,7 +11,7 @@ export function apply(ctx) {
 const text = (value) => ({ type: "text", text: value });
 
 // One model message, two calls, two results. Nothing is executed.
-function stepEvents(session, st, n, output) {
+function stepEvents(session, st, n, { output, markdown }) {
 	session.append("step/start", st);
 	const content = [0, 1].map((i) => ({
 		type: "tool-call",
@@ -20,7 +20,9 @@ function stepEvents(session, st, n, output) {
 		arguments: JSON.stringify({ description: `Check sample ${n} file ${i}`, command: "true" }),
 	}));
 	const calls = [...content];
-	if (n % 7 === 0) content.unshift(text(`Progress ${n} checking sample files and comparing the results.`));
+	if (n === 77 && markdown) content.unshift(text(markdown));
+	else if (n % 7 === 0)
+		content.unshift(text(`Progress ${n} checking sample files and comparing the results.`));
 	const message = {
 		id: `a${n}`,
 		role: "assistant",
@@ -43,7 +45,7 @@ function stepEvents(session, st, n, output) {
 	session.append("step/end", st);
 }
 
-function history(session, lines) {
+function history(session, { lines, markdown }) {
 	const output = "sample result abcdefghijklmnopqrstuvwxyz 12345678\n".repeat(lines);
 	let turn = 0,
 		step = 0,
@@ -68,7 +70,7 @@ function history(session, lines) {
 			session.append("turn/end", { turn, reason: { kind: "stop" } });
 		},
 		run() {
-			stepEvents(session, { turn, step: ++step }, ++n, output);
+			stepEvents(session, { turn, step: ++step }, ++n, { output, markdown });
 			return n;
 		},
 	};
@@ -80,7 +82,7 @@ async function seed(ctx, trial) {
 	const workspace = await ctx.workspaceRegistry.create(cwd, "Example");
 	const { agent } = await ctx.agents.create({ sessionId: "test-session", meta: { cwd } });
 	await workspace.attachSession(agent.session.id);
-	const events = history(agent.session, trial.lines);
+	const events = history(agent.session, trial);
 	await preload(events, trial);
 	console.log("PERF_SEEDED", events.run());
 	for (let i = 0; trial.soak || i < trial.batches; i++) {
