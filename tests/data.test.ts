@@ -21,6 +21,37 @@ function snapshot(...items: ReturnType<typeof node>[]) {
 
 const text = (text: string) => ({ type: "text", text });
 
+test("a broken display payload degrades only its own card and does not expose its fields", () => {
+	const rows = project(
+		snapshot(
+			node("first", "user", { content: [text("ready")] }),
+			node("bad", "tool-call", { root: { callId: "id", argsRaw: "private" } }),
+			node("retry", "model-retry", { attempts: null }),
+			node("summary", "compaction", null),
+			node("unknown", "unknown", { type: { text: "private" } }),
+			node("last", "user", { content: [text("still here")] }),
+		),
+	);
+	assert.deepEqual(
+		rows.map((r) => [r.kind, r.text]),
+		[
+			["user", "ready"],
+			["other", "tool-call"],
+			["other", "model-retry"],
+			["other", "compaction"],
+			["other", "unknown"],
+			["user", "still here"],
+		],
+	);
+});
+
+test("a malformed lazy tool result cannot interrupt full-text search", () => {
+	const root = { name: "read", callId: "file", content: [null], subCalls: [] };
+	const [tool] = project(snapshot(node("result", "tool-call", { root })));
+	assert.equal(tool.text, "read");
+	assert.equal(tool.images, undefined);
+});
+
 test("a session selected immediately after reload has no published chat yet", () => {
 	assert.deepEqual(project(undefined), []);
 	assert.equal(project(snapshot(node("u", "user", { content: [text("ready")] })))[0].text, "ready");

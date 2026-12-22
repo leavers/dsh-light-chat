@@ -52,7 +52,7 @@ function assistantRows(base: Position, data: Assistant): Row[] {
 	}));
 }
 
-/** Project only registered display fields. Structural nodes have no rows. */
+/** An incomplete card must not displace other messages or expose its raw payload. */
 function rowsFor(node: ChatNode): readonly Row[] {
 	const base = {
 		key: node.anchorSeq === undefined ? node.key : `${node.anchorSeq}:${node.key}`,
@@ -61,6 +61,25 @@ function rowsFor(node: ChatNode): readonly Row[] {
 		title: "",
 		running: false,
 	};
+	try {
+		const rows = displayRows(node, base);
+		if (
+			rows?.every(
+				(row) => typeof row.title === "string" && (node.kind === "tool-call" || typeof row.text === "string"),
+			)
+		)
+			return rows;
+	} catch {
+		// Reuse the same route back to Chat as for unsupported extensions.
+	}
+	return [{ ...base, kind: "other", title: node.kind, text: node.kind }];
+}
+
+/** Project only registered display fields. Structural nodes have no rows. */
+function displayRows(
+	node: ChatNode,
+	base: Position & { title: string; running: boolean },
+): readonly Row[] | undefined {
 	if (node.kind === "tool-call") return toolRows(base, node.data);
 	if (node.kind === "assistant-step") return assistantRows(base, node.data as Assistant);
 	if (["user", "steering", "context", "turn-trigger"].includes(node.kind)) {
@@ -70,7 +89,7 @@ function rowsFor(node: ChatNode): readonly Row[] {
 	}
 	if (["system-prompt", "turn-process", "turn-tail"].includes(node.kind)) return [];
 	const notice = readNotice(node.kind, () => node.data);
-	return [{ ...base, ...(notice ?? { kind: "other", title: node.kind, text: node.kind }) }];
+	return notice && [{ ...base, ...notice }];
 }
 
 /** Read visible nodes in Chat order, returning no rows before the first publication. */

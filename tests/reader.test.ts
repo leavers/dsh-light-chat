@@ -161,6 +161,29 @@ test("an interrupted search resumes inside a large immutable row while the tail 
 	}
 	assert.fail("No progress across publications");
 });
+test("partial search follows a growing row, but never carries offsets through a rewrite", async (t) => {
+	let now = 0;
+	t.mock.method(performance, "now", () => {
+		now += 6;
+		return now;
+	});
+	const search = createSearch("needle");
+	let text = `needle${"a".repeat(65526)}need`;
+	for (let i = 0; i < 12; i++) {
+		if (i === 1) text = `${"b".repeat(65532)}need`;
+		if (i === 2) text += "le";
+		if (i > 2) text += "!";
+		const signal = new AbortController();
+		const scan = search.scan(indexRows([{ ...row, running: true, text }]), signal.signal);
+		signal.abort();
+		const hits = await scan;
+		if (!hits) continue;
+		assert.equal(hits.length, 1);
+		assert.deepEqual(hits.at(0), { key: "a", offset: 65532, length: 6 });
+		return;
+	}
+	assert.fail("A stream of fresh snapshots starved the search");
+});
 test("abort releases the scheduled search immediately, even without another timer tick", async (t) => {
 	let now = 0;
 	t.mock.method(performance, "now", () => {

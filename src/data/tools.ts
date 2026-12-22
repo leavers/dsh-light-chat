@@ -43,7 +43,13 @@ function asRow(base: Position, call: Call): Row {
 	const title = [call.name || call.callId, description(call, raw)].filter(Boolean).join(" · ");
 	let value: ReturnType<typeof body> | undefined;
 	const read = () => {
-		value ??= body(call, raw);
+		if (value) return value;
+		try {
+			value = body(call, raw);
+		} catch {
+			// Lazy results are read after projection, including during asynchronous search.
+			value = { text: title };
+		}
 		return value;
 	};
 	return {

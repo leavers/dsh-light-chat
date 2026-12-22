@@ -272,6 +272,9 @@ test("Markdown preserves ordered list starts and table source alignment", browse
 	assert.equal(await page.locator("ol").getAttribute("start"), "4");
 	assert.equal(await page.locator("pre").textContent(), table);
 	assert.equal(await page.locator("article script").count(), 0);
+	const inline = "`a < b && c` and \\* plus `&lt;`";
+	await page.evaluate(`show({a:{...answer,text:${JSON.stringify(inline)}}})`);
+	assert.equal(await page.locator(".vc-md").textContent(), "a < b && c and * plus &lt;");
 });
 
 test("a match near the first line survives row measurements until the reader scrolls away", () => {

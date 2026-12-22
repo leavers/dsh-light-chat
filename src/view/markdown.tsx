@@ -32,6 +32,7 @@ export function createMarkdown(React: typeof import("react")) {
 			const key = offset;
 			offset += t.raw.length;
 			if (depth > 32) return t.raw;
+			if (t.type === "escape") return t.text;
 			if (t.type === "code")
 				return (
 					<pre key={key}>

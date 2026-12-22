@@ -8,6 +8,8 @@ export type Hits = { length: number; at(i: number): Hit | undefined };
 type Index = { map: ReadonlyMap<string, Row>; ambiguous: boolean };
 const stride = 128;
 const pageSize = 32768;
+/** Offsets for a completed row retain the exact text of that snapshot. */
+type RowHits = { count: number; offset(i: number): number };
 
 /** Case folding must keep original UTF-16 offsets. Avoid expanding dotted I, sharp S and ligatures. */
 function fold(text: string) {
@@ -33,7 +35,7 @@ function bucket<T extends { start: number }>(items: T[], i: number) {
 	return items[lo];
 }
 /** Overlap slices by one partial match, skipping any prefix already consumed on the previous page. */
-function* scan(text: string, term: string) {
+function* scan(text: string, term: string): Generator<void, RowHits, string> {
 	const offsets: { pos: number; start: number; end: number }[] = [];
 	let count = 0;
 	let from = 0;
@@ -53,7 +55,7 @@ function* scan(text: string, term: string) {
 			next = chunk.indexOf(term, next + term.length);
 		}
 		from = end;
-		if (from < text.length) yield;
+		if (from + term.length <= text.length) text = yield;
 	}
 	return {
 		count,
@@ -85,38 +87,36 @@ function pause(signal: AbortSignal) {
 /** Each cache belongs to just one query. Immutable rows can be reused across appends. */
 export function createSearch(query: string) {
 	const term = fold(query);
-	/** Cached offsets are independent of the display order of a row. */
-	type RowHits = { count: number; offset(i: number): number };
 	const seen = new WeakMap<Row, RowHits>();
-	const partial = new WeakMap<Row, ReturnType<typeof scan>>();
-	/** Keep unfinished pages attached to the immutable row across cancelled snapshots. */
-	function* resume(row: Row): Generator<void, RowHits> {
-		let cursor = partial.get(row);
-		if (!cursor) {
-			cursor = scan(row.text, term);
-			partial.set(row, cursor);
-		}
+	let partial: { row: Row; cursor: ReturnType<typeof scan>; signal: AbortSignal } | undefined;
+	/** Only an aborted scan can hand off its cursor. Never reuse offsets across a rewrite. */
+	function* resume(row: Row, signal?: AbortSignal): Generator<void, RowHits> {
+		const text = row.text;
+		const prior = partial;
+		const cursor =
+			prior?.signal.aborted && prior.row.key === row.key && text.startsWith(prior.row.text)
+				? prior.cursor
+				: scan(text, term);
+		partial = signal ? { row, cursor, signal } : undefined;
 		for (;;) {
-			const cached = seen.get(row);
-			if (cached) return cached;
-			const part = cursor.next();
+			const part = cursor.next(text);
 			if (part.done) {
 				seen.set(row, part.value);
-				partial.delete(row);
+				if (partial?.cursor === cursor) partial = undefined;
 				return part.value;
 			}
 			yield;
 		}
 	}
 	/** Share the same iterator between static lookups and the live reader. */
-	function* pages(index: Index): Generator<void, Hits> {
+	function* pages(index: Index, signal?: AbortSignal): Generator<void, Hits> {
 		let length = 0;
 		let remaining = index.map.size;
 		const ranges: { key: string; start: number; result: RowHits }[] = [];
 		if (term && !index.ambiguous)
 			for (const [key, row] of index.map) {
 				const cached = seen.get(row);
-				const result = cached ?? (yield* resume(row));
+				const result = cached ?? (yield* resume(row, signal));
 				if (result.count) ranges.push({ key, start: length, result });
 				length += result.count;
 				if (--remaining && !cached) yield;
@@ -138,7 +138,7 @@ export function createSearch(query: string) {
 		return part.value;
 	}
 	lookup.scan = async (index: Index, signal: AbortSignal) => {
-		const it = pages(index);
+		const it = pages(index, signal);
 		while (!signal.aborted) {
 			const start = performance.now();
 			do {
