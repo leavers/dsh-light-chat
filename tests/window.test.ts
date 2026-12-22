@@ -379,7 +379,7 @@ const streamFixture = `
  import {createReader} from './src/view/reader.tsx';
  import {createOptions} from './src/options/index.ts';
  document.querySelector('main').dataset.virtualChat='';
- const nodes=new Map(Array.from({length:100},(_,n)=>[String(n),{key:String(n),kind:'user',visibility:'visible',location:{},data:{content:[{kind:'text',text:'line '+n}]}}]));
+ const nodes=new Map(Array.from({length:100},(_,n)=>[String(n),{key:String(n),kind:'user',visibility:'visible',location:{},data:{content:[{type:'text',text:'line '+n}]}}]));
  let snapshot; const listeners=new Set();
  const chat={getSnapshot:()=>snapshot,subscribe(fn){listeners.add(fn);return ()=>listeners.delete(fn)}};
  window.append=text=>{
@@ -409,7 +409,7 @@ test(
 		await page.keyboard.insertText("answer");
 		await page.locator("mark").waitFor();
 		await page.evaluate("list.scrollTop=0");
-		await page.waitForFunction("row(0)");
+		await page.waitForFunction("row(0)?.textContent.includes('line 0')");
 		await page.evaluate(`append('Hello answer and more')`);
 		await page.waitForFunction(`document.querySelector('mark')?.parentElement.textContent.endsWith('more')`);
 		assert.equal(await page.evaluate("list.scrollTop"), 0);
@@ -419,6 +419,41 @@ test(
 		assert.deepEqual(
 			await page.evaluate("[String(getSelection()),getSelection().anchorOffset,getSelection().focusOffset]"),
 			["ello", 5, 1],
+		);
+	},
+);
+
+test("an undisposed search survives empty or conflicting projections and a history prepend", () => {
+	const rows = turn("t", 100);
+	const base = layout([rows], new Map());
+	const restored = layout([turn("earlier", 30), rows], new Map());
+	const screen = { height: 300, follow: true, jump: { key: "t-2", seq: 7 } };
+	const selected = locate(base, screen);
+	for (const transient of [[], [turn("conflict", 2)], [turn("conflict", 101)]]) {
+		const scan = locate(layout(transient, new Map()), { ...screen, jump: null }, selected);
+		const next = locate(restored, screen, scan);
+		assert.equal(next.center, "t-2");
+		assert.equal(next.top, locate(restored, screen).top);
+	}
+});
+test(
+	"an active hit stays visible while a streaming answer grows past the viewport",
+	browserOptions,
+	async (t) => {
+		const page = await mount(t, streamFixture);
+		await page.getByRole("searchbox").fill("answer");
+		await page.locator("mark").waitFor();
+		await page.evaluate(`append('Hello answer '+ 'more words '.repeat(4000))`);
+		await page.waitForFunction(`document.querySelector('mark')?.parentElement.textContent.length>40000`);
+		await page.evaluate(
+			"new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())))",
+		);
+		assert.ok(
+			await page.locator("mark").evaluate((el) => {
+				const root = el.closest("[data-virtual-scroll]")?.getBoundingClientRect();
+				const mark = el.getBoundingClientRect();
+				return root && mark.top >= root.top && mark.bottom <= root.bottom;
+			}),
 		);
 	},
 );

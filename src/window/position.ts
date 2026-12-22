@@ -12,7 +12,8 @@ export type Position = {
 	key?: string;
 	offset: number;
 	jump: Jump;
-	lastSearch?: Jump;
+	searchSeq?: number;
+	dismissedSeq?: number;
 	center?: string;
 	awaitingEnd?: string;
 };
@@ -23,10 +24,9 @@ type Screen = { height: number; follow: boolean; jump: Jump; mark?: Metrics["mar
 /** Keep centering through measurement updates until an actual scroll takes precedence. */
 function destination(jump: Jump, previous?: Position) {
 	if (!jump) return;
-	// A stream update can temporarily remove a highlight while the same query is rescanned.
-	const last = jump.key === "$end" ? previous?.jump : previous?.lastSearch;
-	if (last?.key === jump.key && last.seq === jump.seq) return previous?.center;
-	return jump.key;
+	if (jump.key !== "$end") return previous?.dismissedSeq === jump.seq ? undefined : jump.key;
+	const last = previous?.jump;
+	return last?.key === "$end" && last.seq === jump.seq ? undefined : jump.key;
 }
 
 /** Preserve the offset into the first visible row, including after a history prepend. */
@@ -51,6 +51,8 @@ export function locate(index: Layout, screen: Screen, previous?: Position, scrol
 		: (scrollTop ?? (stick ? end : restore(index, previous)));
 	const top = Math.min(end, Math.max(0, desired));
 	const row = rowAt(index, top);
+	// An empty projection hides the mark temporarily. Only a scroll cancels the search command.
+	const searchSeq = jump && jump.key !== "$end" ? jump.seq : previous?.searchSeq;
 	return {
 		top,
 		height,
@@ -58,7 +60,8 @@ export function locate(index: Layout, screen: Screen, previous?: Position, scrol
 		key: row?.key,
 		offset: top - (row?.top ?? 0),
 		jump,
-		lastSearch: jump && jump.key !== "$end" ? jump : previous?.lastSearch,
+		searchSeq,
+		dismissedSeq: scrollTop === undefined ? previous?.dismissedSeq : searchSeq,
 		center: rowToCenter?.key,
 		awaitingEnd: scrollTop === undefined && latest && tail?.estimated ? tail.key : undefined,
 	};
