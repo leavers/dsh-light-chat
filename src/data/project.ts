@@ -9,6 +9,7 @@ export type { ImageRef, Row } from "./row.ts";
 /** A published node carries its location separately from the opaque payload. */
 type ChatNode = {
 	readonly key: string;
+	readonly anchorSeq?: number;
 	readonly kind: string;
 	readonly visibility: "visible" | "hidden";
 	readonly data: unknown;
@@ -54,7 +55,7 @@ function assistantRows(base: Position, data: Assistant): Row[] {
 /** Project only registered display fields. Structural nodes have no rows. */
 function rowsFor(node: ChatNode): readonly Row[] {
 	const base = {
-		key: node.key,
+		key: node.anchorSeq === undefined ? node.key : `${node.anchorSeq}:${node.key}`,
 		turn: node.location.turn?.turn ?? 0,
 		step: node.location.step?.step ?? 0,
 		title: "",
@@ -67,8 +68,9 @@ function rowsFor(node: ChatNode): readonly Row[] {
 		const kind = node.kind === "user" || node.kind === "steering" ? "user" : "notice";
 		return [{ ...base, kind, title: producer?.label ?? "", ...contentOf(content) }];
 	}
-	const notice = readNotice(node.kind, node.data);
-	return notice ? [{ ...base, ...notice }] : [];
+	if (["system-prompt", "turn-process", "turn-tail"].includes(node.kind)) return [];
+	const notice = readNotice(node.kind, () => node.data);
+	return [{ ...base, ...(notice ?? { kind: "other", text: node.kind }) }];
 }
 
 /** Read visible nodes in Chat order, returning no rows before the first publication. */

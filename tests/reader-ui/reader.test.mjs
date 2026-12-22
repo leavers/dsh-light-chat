@@ -5,6 +5,15 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { environment, start, until } from "../perf/host.mjs";
 import { install } from "../perf/probe.mjs";
+import {
+	composerFocus,
+	diagnostics,
+	idleFold,
+	longResult,
+	messageSelection,
+	rowFocus,
+	selectedReply,
+} from "./focus.mjs";
 
 const base = 80;
 const lines = 105;
@@ -109,14 +118,15 @@ async function checkSearch(page, reader) {
 	);
 	await reader.getByRole("button", { name: /^(Previous|上一条)$/ }).click();
 	await reader.getByText(`1/${total}`, { exact: true }).waitFor();
-	await input.press("Shift+Enter");
+	await input.click();
+	await page.keyboard.press("Shift+Enter");
 	await reader.getByText(`${total}/${total}`, { exact: true }).waitFor();
 	await visibleMark(page, needle);
 	assert.ok(
 		(await match.locator("[aria-expanded=true]").innerText()).includes(`Check sample ${base + 1} file 1`),
 	);
 	assert.equal(await match.locator("mark").evaluate((m) => m.nextSibling?.textContent), "\n");
-	await input.press("Enter");
+	await page.keyboard.press("Enter");
 	await reader.getByText(`1/${total}`, { exact: true }).waitFor();
 	await visibleMark(page, needle);
 	return match;
@@ -168,5 +178,25 @@ test("search collapsed tool output, highlight in the viewport, copy the full row
 	await selectSession(page, trial);
 	await page.setViewportSize({ width: 390, height: 844 });
 	await interact(page, "narrow");
+	trial.controller.signal.throwIfAborted();
+});
+
+test("search focus and selection", async (t) => {
+	const { page, trial } = await openReader(t);
+	await t.test("Escape restores a row button after a distant search", () =>
+		rowFocus(page, base + 1, visibleMark),
+	);
+	await t.test("Escape restores forward and backward selections in the official composer", () =>
+		composerFocus(page),
+	);
+	await t.test("count focused rows and both chat and history subscriptions", () => diagnostics(page));
+	await t.test("Escape keeps the first line of an open long result in view", () =>
+		longResult(page, visibleMark),
+	);
+	await t.test("Escape restores a distant message selection", () => messageSelection(page, visibleMark));
+	await t.test("disabling idle folding reveals a manually collapsed reply", () =>
+		idleFold(page, visibleMark),
+	);
+	await t.test("enabling idle folding keeps selected text visible", () => selectedReply(page, visibleMark));
 	trial.controller.signal.throwIfAborted();
 });

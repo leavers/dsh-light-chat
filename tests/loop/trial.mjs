@@ -70,7 +70,7 @@ async function boot(home) {
 	return { ready, stop };
 }
 
-async function drive({ home, virtual, url, scenario }) {
+async function drive({ home, virtual, url, scenario, chat }) {
 	const browser = await chromium.launch({
 		executablePath: process.env.CHROMIUM_PATH,
 		env: { HOME: home, PATH: process.env.PATH },
@@ -90,7 +90,7 @@ async function drive({ home, virtual, url, scenario }) {
 		await page.goto(url);
 		assert.equal(await page.evaluate(() => window.__DSH_BOOT__?.release?.version), "0.3.0-rc.4");
 		try {
-			await scenario({ home, page, virtual, compact });
+			await scenario({ home, page, virtual, compact, chat });
 		} catch (error) {
 			if (errors.length) throw new AggregateError([error, ...errors], error.message);
 			throw error;
@@ -108,7 +108,8 @@ export async function trial(virtual, scenario) {
 		await prepare(home, virtual);
 		host = await boot(home);
 		const url = await host.ready();
-		await drive({ home, virtual, url, scenario });
+		const chat = [];
+		await drive({ home, virtual, url, scenario, chat });
 		await writeFile(join(home, "done"), "");
 		const end = Date.now() + 3000;
 		while (!existsSync(join(home, "events")) && Date.now() < end) await delay(50);
@@ -120,7 +121,7 @@ export async function trial(virtual, scenario) {
 		const files = {};
 		const dir = join(home, "main");
 		for (const path of await readdir(dir)) files[path] = await readFile(join(dir, path), "utf8");
-		return canonicalize({ requests, events, files }, home, new URL(url).origin);
+		return canonicalize({ requests, events, files, chat }, home, new URL(url).origin);
 	} finally {
 		await host?.stop();
 		assert.equal(await realpath(home), home);

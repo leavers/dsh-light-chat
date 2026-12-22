@@ -8,6 +8,8 @@ import { createMarkdown } from "./markdown.tsx";
 type Props = {
 	row: Row;
 	older: boolean;
+	retained: boolean;
+	deferredHeight?: number;
 	zh: boolean;
 	settings: Settings;
 	hit?: Hit;
@@ -66,13 +68,14 @@ function createBody(React: typeof import("react")) {
 	return function Body({
 		row,
 		hit,
+		streaming,
 		text,
 		visible,
-	}: Pick<Props, "row" | "hit"> & { text: string; visible: string }) {
+	}: Pick<Props, "row" | "hit"> & { streaming: boolean; text: string; visible: string }) {
 		return (
 			<>
 				{!hit && row.kind === "assistant" ? (
-					<Markdown text={visible} streaming={row.running} />
+					<Markdown text={visible} streaming={streaming} />
 				) : (
 					<div className="vc-body">
 						{hit ? (
@@ -90,19 +93,56 @@ function createBody(React: typeof import("react")) {
 		);
 	};
 }
-/** Keep collapsed tools cheap. Only a search hit or explicit expansion reads the entire result. */
-export function createEntry(React: typeof import("react")) {
-	const Picture = createImage(React);
-	const Body = createBody(React);
-	return React.memo(function Entry({ row, older, zh, settings, hit, back, image }: Props) {
-		const idle = settings.idleFold && older && !row.running && row.kind !== "error" && row.kind !== "user";
-		const fold = idle || ["tool", "thinking", "other"].includes(row.kind);
-		const [open, toggle] = React.useState<boolean>();
-		const [full, expand] = React.useState(false);
+/** A publication may arrive before the list has received this frame's focus or selection event. */
+function afterInteraction(node: HTMLElement, apply: () => void) {
+	const doc = node.ownerDocument;
+	/** Recheck both interactions before replacing any of this article's descendants. */
+	function busy() {
+		const selection = doc.getSelection();
+		return (
+			node.contains(doc.activeElement) ||
+			(selection && !selection.isCollapsed && selection.containsNode(node, true))
+		);
+	}
+	if (!busy()) return apply();
+	const resume = () => {
+		if (!busy()) apply();
+	};
+	doc.addEventListener("selectionchange", resume);
+	node.addEventListener("focusout", resume);
+	return () => {
+		doc.removeEventListener("selectionchange", resume);
+		node.removeEventListener("focusout", resume);
+	};
+}
+
+/** Defer automatic folds and Markdown replacements without opening an already folded row on focus. */
+function usePresentation(React: typeof import("react"), { row, older, retained, settings }: Props) {
+	const article = React.useRef<HTMLElement>(null);
+	const idle = settings.idleFold && older && row.kind !== "error" && row.kind !== "user";
+	const next = row.running ? "stream" : idle ? "idle" : "normal";
+	const [mode, setMode] = React.useState(next);
+	React.useLayoutEffect(() => {
+		if (mode === next) return;
+		if (article.current && (mode === "stream" || next === "idle")) {
+			if (retained) return;
+			return afterInteraction(article.current, () => setMode(next));
+		}
+		setMode(next);
+	}, [mode, next, retained]);
+	return { article, mode };
+}
+
+/** Keep copy and disclosure controls available before a preloaded body is built. */
+function createHeader(React: typeof import("react")) {
+	return function Header({
+		row,
+		zh,
+		back,
+		shown,
+		toggle,
+	}: Pick<Props, "row" | "zh" | "back"> & { shown: boolean; toggle?: (open: boolean) => void }) {
 		const [copied, setCopy] = React.useState("");
-		const shown = !!hit || (open ?? !fold);
-		const text = shown ? row.text : "";
-		const visible = hit || full ? text : excerpt(text, settings.preview);
 		const title = row.title || names[row.kind][zh ? 1 : 0];
 		/** Copy the original body, including any hidden suffix. */
 		async function copy() {
@@ -114,37 +154,64 @@ export function createEntry(React: typeof import("react")) {
 			}
 		}
 		return (
+			<div className="vc-head">
+				{row.step > 0 && <span>{row.step}</span>}
+				{toggle ? (
+					<button className="vc-btn" type="button" aria-expanded={shown} onClick={() => toggle(!shown)}>
+						{shown ? "▾" : "▸"} {title}
+					</button>
+				) : (
+					<span>{title}</span>
+				)}
+				{row.running && <span>{zh ? "进行中" : "Running"}</span>}
+				{row.kind === "other" && (
+					<button type="button" className="vc-btn" onClick={back}>
+						{zh ? "查看原版" : "Open Chat"}
+					</button>
+				)}
+				<button className="vc-btn vc-push" type="button" onClick={copy}>
+					{copied || (zh ? "复制" : "Copy")}
+				</button>
+			</div>
+		);
+	};
+}
+
+/** Keep collapsed tools cheap. Only a search hit or explicit expansion reads the entire result. */
+export function createEntry(React: typeof import("react")) {
+	const Picture = createImage(React);
+	const Header = createHeader(React);
+	const Body = createBody(React);
+	return React.memo(function Entry(props: Props) {
+		const { row, zh, settings, hit, back, image, retained, deferredHeight } = props;
+		const { article, mode } = usePresentation(React, props);
+		const fold = mode === "idle" || ["tool", "thinking", "other"].includes(row.kind);
+		const [open, toggle] = React.useState(false);
+		const [full, expand] = React.useState(false);
+		const shown = !!hit || !fold || open;
+		// Materialize once per mount. Keep the measured body in place when scrolling back out.
+		const defer = settings.offscreen && deferredHeight !== undefined && !retained && !hit && !open;
+		const [ready, setReady] = React.useState(!defer);
+		if (!ready && !defer) setReady(true);
+		const text = shown && ready ? row.text : "";
+		const visible = hit || full ? text : excerpt(text, settings.preview);
+		return (
 			<article
+				ref={article}
 				data-kind={row.kind}
 				className="vc-row"
 				style={
-					settings.offscreen && !hit
-						? { contentVisibility: "auto", containIntrinsicSize: "auto 40px" }
-						: undefined
+					!ready && shown
+						? { height: deferredHeight }
+						: settings.offscreen && !hit && !retained
+							? { contentVisibility: "auto", containIntrinsicSize: "auto 40px" }
+							: undefined
 				}
 			>
-				<div className="vc-head">
-					{row.step > 0 && <span>{row.step}</span>}
-					{fold ? (
-						<button className="vc-btn" type="button" aria-expanded={shown} onClick={() => toggle(!shown)}>
-							{shown ? "▾" : "▸"} {title}
-						</button>
-					) : (
-						<span>{title}</span>
-					)}
-					{row.running && <span>{zh ? "进行中" : "Running"}</span>}
-					{row.kind === "other" && (
-						<button type="button" className="vc-btn" onClick={back}>
-							{zh ? "查看原版" : "Open Chat"}
-						</button>
-					)}
-					<button className="vc-btn vc-push" type="button" onClick={copy}>
-						{copied || (zh ? "复制" : "Copy")}
-					</button>
-				</div>
-				{shown && (
+				<Header {...{ row, zh, back, shown }} toggle={fold ? toggle : undefined} />
+				{shown && ready && (
 					<>
-						<Body row={row} hit={hit} visible={visible} text={text} />
+						<Body row={row} hit={hit} visible={visible} text={text} streaming={mode === "stream"} />
 						{visible.length < text.length && (
 							<button type="button" className="vc-btn" onClick={() => expand(true)}>
 								{zh ? "展开全文" : "Show all"} · {text.length}

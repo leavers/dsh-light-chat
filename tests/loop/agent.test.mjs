@@ -11,6 +11,7 @@ before(async () => {
 
 const variants = {
 	defaults: {},
+	"extras off": { off: true },
 	"adaptive only": { adaptive: true },
 	"all options": {
 		overscan: 0,

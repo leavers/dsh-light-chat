@@ -1,11 +1,13 @@
 /** Scope the scroll surface, controls and wrapping to this view only. */
 export const style = `
-[data-virtual-chat]{display:flex;flex-direction:column;flex:1;height:0;min-height:0;contain:size;min-width:0;position:relative;font-size:14px;--vc-line:color-mix(in srgb,currentColor 13%,transparent);--vc-hover:color-mix(in srgb,currentColor 6%,transparent)}
+[data-virtual-chat]{display:flex;flex-direction:column;flex:1;height:0;min-height:0;contain:strict;min-width:0;margin-inline-end:var(--dsh-chat-end-inset,0px);position:relative;font-size:14px;--vc-line:color-mix(in srgb,currentColor 13%,transparent);--vc-hover:color-mix(in srgb,currentColor 6%,transparent)}
+/* Keep interactive content inside the same resizable column as the host composer. */
+[data-virtual-chat] :is(.vc-bar,[data-virtual-scroll]){box-sizing:border-box;width:100%;max-width:var(--dsh-composer-card-max-width,912px);margin-inline:auto}
 [data-virtual-chat] .vc-bar{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:6px 12px;border-bottom:1px solid var(--vc-line);font-size:12px}
 [data-virtual-chat] :is(.vc-bar,.vc-row) button.vc-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:5px 8px;min-height:28px;border-radius:7px;cursor:pointer;background:transparent;font:inherit;color:inherit;border:none;overflow-wrap:anywhere;text-align:start}
 [data-virtual-chat] button.vc-btn:is(:hover,:focus-visible,[aria-expanded=true]){background:var(--vc-hover)}
 [data-virtual-chat] .vc-bar > input{min-width:70px;flex:1;max-width:360px;border:1px solid var(--vc-line);border-radius:7px;color:inherit;background:transparent;padding:6px 9px}
-[data-virtual-chat] .vc-row{box-sizing:border-box;max-width:880px;margin:auto;padding:6px 20px;overflow-wrap:anywhere;line-height:1.6;user-select:text}
+[data-virtual-chat] .vc-row{box-sizing:border-box;margin:auto;padding:6px 20px;overflow-wrap:anywhere;line-height:1.6;user-select:text}
 [data-virtual-chat] .vc-head{display:flex;gap:5px;align-items:center;font-size:12px;opacity:.83;min-width:0}
 [data-virtual-chat] .vc-row[data-kind=user] .vc-body{margin-left:auto;width:fit-content;max-width:90%;background:var(--vc-hover);padding:9px 14px;border-radius:14px}
 [data-virtual-chat] .vc-body{white-space:pre-wrap;overflow-wrap:anywhere;min-width:0}

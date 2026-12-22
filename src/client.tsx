@@ -1,6 +1,7 @@
 import type { ComponentType, ReactNode } from "react";
+import { follow, type Registry, view } from "./compat.ts";
 import { createOptions } from "./options/index.ts";
-import { available, canReturn } from "./view/guards.ts";
+import { available, type Protection, safeToLeave } from "./view/guards.ts";
 import { createReader, type ReaderHost } from "./view/reader.tsx";
 import { style } from "./view/style.ts";
 
@@ -8,14 +9,19 @@ const id = "dsh-virtual-chat";
 /** React comes from the active DSH module loader. */
 type Api = typeof import("react");
 /** Only read faces and slot lifetime management are exposed to the view. */
-interface Context extends ReaderHost {
-	locale: { register(id: string, messages: unknown): () => void; bind(id: string): (key: string) => string };
-	slots: {
-		inject(name: string, fn: () => () => void): void;
-		register(options: unknown, View: ComponentType<{ sessionId: string }>): () => void;
+type Context = ReaderHost &
+	Registry &
+	Protection & {
+		locale: {
+			register(id: string, messages: unknown): () => void;
+			bind(id: string): (key: string) => string;
+		};
+		slots: {
+			inject(name: string, fn: () => () => void): void;
+			register(options: unknown, View: ComponentType<{ sessionId: string }>): () => void;
+		};
+		effect(fn: () => () => void): void;
 	};
-	effect(fn: () => () => void): void;
-}
 /** rc.4 pins Chat first. Do not change any sibling conversation or send a command. */
 function original(root: HTMLElement | null) {
 	const tab = root
@@ -23,31 +29,23 @@ function original(root: HTMLElement | null) {
 		?.querySelector<HTMLButtonElement>("[data-conversation-tabs] button[role=tab]");
 	if (tab && tab.getAttribute("aria-selected") === "false") tab.click();
 }
-/** Bind a separate reader to the session's existing projection. */
-function register(ctx: Context, React: Api) {
-	const boot = (window as Window & { __DSH_BOOT__?: { release?: { version?: string } } }).__DSH_BOOT__;
-	if (
-		!available(
-			boot?.release?.version ?? "",
-			[ctx.uiConversation?.binding, ctx.sessions?.binding, React.useSyncExternalStore].every(
-				(x) => typeof x === "function",
-			),
-		)
-	)
-		return;
-	ctx.effect(() => ctx.locale.register(id, { en: { label: "Virtual" }, zh: { label: "轻量" } }));
-	const t = ctx.locale.bind(id);
-	const options = createOptions(React);
-	const Reader = createReader(React, ctx, options);
-	const name = "conversation.view";
+/** Keep failure handling outside the reader's subscriptions. */
+function createBoundary(React: Api) {
 	/** Keep the manual exit mounted even when an unfamiliar projection breaks rendering. */
-	class Boundary extends React.Component<
-		{ children: ReactNode; zh: boolean; onFailure: () => void },
+	return class Boundary extends React.Component<
+		{ children: ReactNode; zh: boolean; onFailure?: () => void },
 		{ failed: boolean }
 	> {
 		state = { failed: false };
+		private disposed = false;
+		componentWillUnmount() {
+			this.disposed = true;
+		}
 		componentDidCatch() {
-			this.props.onFailure();
+			// The parent ref is attached after a first-render failure.
+			queueMicrotask(() => {
+				if (!this.disposed) this.props.onFailure?.();
+			});
 		}
 		static getDerivedStateFromError() {
 			return { failed: true };
@@ -55,51 +53,84 @@ function register(ctx: Context, React: Api) {
 		render() {
 			return this.state.failed ? (
 				<div role="alert">
-					{this.props.zh ? "无法显示此会话，请返回原版。" : "Cannot display this session. Return to Chat."}
+					{this.props.zh ? "无法显示此会话。" : "Cannot display this session. "}
+					{this.props.onFailure
+						? this.props.zh
+							? "为保护草稿和未完成的操作，已暂停自动返回。请手动返回原版。"
+							: "Automatic return paused to protect drafts and unfinished actions. Return to Chat manually."
+						: this.props.zh
+							? "请手动返回原版。"
+							: "Return to Chat manually."}
 				</div>
 			) : (
 				this.props.children
 			);
 		}
-	}
-	ctx.slots.inject(name, () =>
-		ctx.slots.register({ name, id, order: 1, locale: id, label: () => t("label") }, ({ sessionId }) => {
-			const root = React.useRef<HTMLElement>(null);
-			const [settings] = options.useOptions();
-			const zh = t("label") === "轻量";
-			const back = React.useCallback(() => original(root.current), []);
-			return (
-				<section data-virtual-chat="" ref={root}>
-					<style>{style}</style>
-					<div className="vc-bar">
-						<button className="vc-btn" data-virtual-back="" type="button" onClick={back}>
-							← {zh ? "返回原版" : "Back to Chat"}
-						</button>
-						<span className="vc-push vc-faint">
-							{zh ? "仅搜索已加载内容" : "Search covers loaded content only"}
-						</span>
-					</div>
-					<Boundary
-						key={sessionId}
-						zh={zh}
-						onFailure={() => {
-							if (!settings.autoReturn) return;
-							const session = ctx.sessions.binding(sessionId)?.session;
-							if (
-								canReturn(true, session?.getSnapshot()) &&
-								!document.querySelector("[role=dialog],dialog[open]") &&
-								!root.current
-									?.closest("[data-phase]")
-									?.querySelector("textarea:focus,[contenteditable=true]:focus")
-							)
-								back();
-						}}
-					>
-						<Reader sessionId={sessionId} zh={zh} back={back} />
-					</Boundary>
-				</section>
-			);
-		}),
+	};
+}
+/** Bind a separate reader to the session's existing projection. */
+function register(ctx: Context, React: Api) {
+	const boot = (window as Window & { __DSH_BOOT__?: { release?: { version?: string } } }).__DSH_BOOT__;
+	if (
+		!available(
+			boot?.release?.version ?? "",
+			[
+				ctx.uiConversation?.binding,
+				ctx.sessions?.binding,
+				React.useSyncExternalStore,
+				ctx.slots?.inject,
+				ctx.slots?.register,
+				ctx.slots?.subscribe,
+				ctx.slots?.entriesOfSlot,
+				ctx.uiConversation?.views?.entries,
+				ctx.uiConversation?.views?.subscribe,
+			].every((x) => typeof x === "function"),
+		)
+	)
+		return;
+	ctx.effect(() => ctx.locale.register(id, { en: { label: "Virtual" }, zh: { label: "轻量" } }));
+	const t = ctx.locale.bind(id);
+	const options = createOptions(React);
+	const Reader = createReader(React, ctx, options);
+	const Boundary = createBoundary(React);
+	ctx.slots.inject(view, () =>
+		follow(ctx, () =>
+			ctx.slots.register(
+				{ name: view, id, order: 1, locale: id, label: () => t("label") },
+				({ sessionId }) => {
+					const root = React.useRef<HTMLElement>(null);
+					const [settings] = options.useOptions();
+					const zh = t("label") === "轻量";
+					const back = React.useCallback(() => original(root.current), []);
+					return (
+						<section data-virtual-chat="" ref={root}>
+							<style>{style}</style>
+							<div className="vc-bar">
+								<button className="vc-btn" data-virtual-back="" type="button" onClick={back}>
+									← {zh ? "返回原版" : "Back to Chat"}
+								</button>
+								<span className="vc-push vc-faint">
+									{zh ? "仅搜索已加载内容" : "Search covers loaded content only"}
+								</span>
+							</div>
+							<Boundary
+								key={sessionId}
+								zh={zh}
+								onFailure={
+									settings.autoReturn
+										? () => {
+												if (safeToLeave(ctx, sessionId, root.current)) back();
+											}
+										: undefined
+								}
+							>
+								<Reader sessionId={sessionId} zh={zh} back={back} />
+							</Boundary>
+						</section>
+					);
+				},
+			),
+		),
 	);
 }
 /** The host supplies React to all registered client modules. */
@@ -112,7 +143,7 @@ interface Loader {
 		const React = require("react");
 
 		return {
-			inject: ["slots", "locale", "sessions", "uiConversation"],
+			inject: ["slots", "locale", "sessions", "uiConversation", "uiSession", "conversation"],
 			apply(ctx: Context) {
 				register(ctx, React);
 			},

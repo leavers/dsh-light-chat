@@ -1,3 +1,6 @@
+import type { FocusEvent, KeyboardEvent } from "react";
+import { capture, handoff, returnFocus, withinSearch } from "./origin.ts";
+
 /** Controls and values for the current view. */
 type FindProps = {
 	zh: boolean;
@@ -6,61 +9,58 @@ type FindProps = {
 	select: (n: number) => void;
 	pos: number;
 	hits: { length: number };
+	preserve: (key?: string | readonly string[]) => void;
 };
-/** Restore only an editor that is still mounted in the same conversation. */
-function restore(target: { node: HTMLElement; range?: Range } | null) {
-	if (target?.node.isConnected) {
-		target.node.focus({ preventScroll: true });
-		if (target.range && target.node.contains(target.range.startContainer)) {
-			const selection = window.getSelection();
-			selection?.removeAllRanges();
-			selection?.addRange(target.range);
-		}
-	}
-}
+
 /** Keep keyboard navigation inside the search box, away from the official composer. */
 export function createFind(React: typeof import("react")) {
-	return function Find({ zh, query, search, select, pos, hits }: FindProps) {
-		const origin = React.useRef<{ node: HTMLElement; range?: Range }>(null);
+	return function Find({ zh, query, search, select, pos, hits, preserve }: FindProps) {
+		const origin = React.useRef<ReturnType<typeof capture> | null>(null);
+		const bind = React.useCallback(
+			(input: HTMLInputElement | null) => (input ? handoff(input, preserve) : undefined),
+			[preserve],
+		);
 		const move = (delta: number) => {
 			if (hits.length) select((pos + hits.length + delta) % hits.length);
+		};
+		/** Navigation buttons and the input share one return target until focus leaves search. */
+		const controls = {
+			"data-virtual-find": "",
+			onFocus(event: FocusEvent<HTMLElement>) {
+				if (withinSearch(event.currentTarget, event.relatedTarget)) return;
+				origin.current = capture(event.currentTarget, event.relatedTarget);
+				preserve(origin.current.keys.length ? origin.current.keys : undefined);
+			},
+			onBlur(event: FocusEvent<HTMLElement>) {
+				if (!origin.current || withinSearch(event.currentTarget, event.relatedTarget)) return;
+				origin.current = null;
+				preserve();
+			},
+			onKeyDown(event: KeyboardEvent<HTMLElement>) {
+				if (event.nativeEvent.isComposing) return;
+				if (event.key === "Enter" && event.currentTarget instanceof HTMLInputElement) {
+					event.preventDefault();
+					move(event.shiftKey ? -1 : 1);
+				}
+				if (event.key !== "Escape") return;
+				event.preventDefault();
+				event.stopPropagation();
+				search("");
+				returnFocus(event.currentTarget, origin, preserve);
+			},
 		};
 		return (
 			<>
 				<input
 					type="search"
-					onFocus={(event) => {
-						const node = event.relatedTarget;
-						const selection = window.getSelection();
-						if (node instanceof HTMLElement && !node.closest(".vc-bar"))
-							origin.current = {
-								node,
-								range:
-									selection?.rangeCount && node.contains(selection.anchorNode)
-										? selection.getRangeAt(0).cloneRange()
-										: undefined,
-							};
-					}}
+					ref={bind}
+					{...controls}
 					placeholder={zh ? "查找消息与工具结果" : "Find messages and results"}
 					aria-label={zh ? "查找" : "Find"}
 					value={query}
 					onChange={(e) => {
 						search(e.currentTarget.value);
 						select(0);
-					}}
-					onKeyDown={(e) => {
-						if (e.nativeEvent.isComposing) return;
-						if (e.key === "Enter") {
-							e.preventDefault();
-							move(e.shiftKey ? -1 : 1);
-						}
-						if (e.key === "Escape") {
-							e.preventDefault();
-							e.stopPropagation();
-							search("");
-							restore(origin.current);
-							origin.current = null;
-						}
 					}}
 				/>
 				{query && (
@@ -70,6 +70,7 @@ export function createFind(React: typeof import("react")) {
 						</span>
 						{[-1, 1].map((delta) => (
 							<button
+								{...controls}
 								className="vc-btn"
 								key={delta}
 								type="button"

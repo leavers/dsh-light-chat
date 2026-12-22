@@ -66,26 +66,26 @@ function compactionNotice(data: unknown): Notice {
 }
 
 /** Read display fields only. Checkpoints and unregistered payloads are opaque. */
-export function readNotice(kind: string, data: unknown): Notice | undefined {
+export function readNotice(kind: string, read: () => unknown): Notice | undefined {
 	switch (kind) {
 		case "command":
-			return command(data as Command);
+			return command(read() as Command);
 		case "manual-compaction": {
-			const manual = data as { command: Command; compaction: Summary | null };
+			const manual = read() as { command: Command; compaction: Summary | null };
 			return command(manual.command, manual.compaction);
 		}
 		case "compaction":
-			return compactionNotice(data);
+			return compactionNotice(read());
 		case "model-retry":
-			return retry(data as RetryChain);
+			return retry(read() as RetryChain);
 		case "turn-error":
-			return notice(failure(data as { code?: string; message: string }), true);
+			return notice(failure(read() as { code?: string; message: string }), true);
 		case "turn-max-tokens":
 			return notice("Output token limit reached");
 		case "inherited-history":
 			return notice("Inherited history");
 		case "unknown":
-			return { ...notice((data as { type: string }).type), kind: "other" };
+			return { ...notice((read() as { type: string }).type), kind: "other" };
 		default:
 			return undefined;
 	}

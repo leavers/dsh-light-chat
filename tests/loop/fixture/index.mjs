@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -71,7 +72,10 @@ function adapter(LlmAdapter) {
 			if (chunk.type !== "text-delta") continue;
 			if (block.text === "Waiting for input")
 				while (!existsSync("release-input")) await delay(25, undefined, { signal });
-			if (block.text === "Waiting for stop") await delay(60000, undefined, { signal });
+			if (block.text === "Waiting for stop") {
+				if (!signal.aborted) await once(signal, "abort");
+				signal.throwIfAborted();
+			}
 		}
 	}
 	class Local extends LlmAdapter {

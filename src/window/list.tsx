@@ -7,7 +7,7 @@ import { type Jump, locate, type Position } from "./position.ts";
 /** Mount one list per session. Pass a new groups array when the order or membership changes. */
 export type Props = Preload & {
 	groups: readonly Turn[];
-	renderRow: (key: string) => ReactNode;
+	renderRow: (key: string, retained: boolean, deferredHeight?: number) => ReactNode;
 	jump: Jump;
 	follow: boolean;
 	onFollow: (atBottom: boolean) => void;
@@ -59,6 +59,13 @@ function pending(root: HTMLElement | null, state: State, last: number, jump: Jum
 	return movement(root, state);
 }
 
+/** Preserve cached heights even when a jump lands midway through a very tall row. */
+function deferredHeight(row: Layout["rows"][number], { position, metrics }: State) {
+	if (row.key === position.center) return;
+	if (!metrics.width || row.top >= position.top + position.height || row.top + row.height <= position.top)
+		return row.height;
+}
+
 /** Keep keyed wrappers under one parent to preserve the identity of distant pinned rows. */
 function renderList(React: typeof import("react"), props: Props, state: State, root: Ref<HTMLDivElement>) {
 	const { index, position, keep } = state;
@@ -68,6 +75,7 @@ function renderList(React: typeof import("react"), props: Props, state: State, r
 		"div",
 		{
 			"data-virtual-scroll": "",
+			"data-virtual-pinned": pinned.size,
 			ref: root,
 			style: { flex: 1, minHeight: 0, overflowY: "auto", overflowAnchor: "none" },
 		},
@@ -79,7 +87,7 @@ function renderList(React: typeof import("react"), props: Props, state: State, r
 					data-virtual-step=""
 					style={{ position: "absolute", top: row.top, left: 0, right: 0, display: "flow-root" }}
 				>
-					{props.renderRow(row.key)}
+					{props.renderRow(row.key, pinned.has(row.key), deferredHeight(row, state))}
 				</div>
 			))}
 		</div>,

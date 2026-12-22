@@ -12,8 +12,8 @@ type ToolbarProps = {
 	unread: number;
 	stats: string;
 	protectedMode: boolean;
-	pinned: number;
-	counter: { current: number };
+	preserve: (keys?: string | readonly string[]) => void;
+	counter: ReturnType<typeof subscriptions>;
 };
 
 import { type Chat, type ImageRef, project } from "../data/project.ts";
@@ -24,7 +24,8 @@ import type { Jump } from "../window/position.ts";
 import { createEntry } from "./entry.tsx";
 import { createFind } from "./find.tsx";
 import { createHistory, type History } from "./history.tsx";
-import { indexRows, matches } from "./index.ts";
+import { appended, createSearch, indexRows } from "./index.ts";
+import { capture, returnFocus } from "./origin.ts";
 /** Session-scoped read operations. No prompt, queue or approval capability. */
 export type ReaderHost = {
 	sessions: { binding(id: string): { session: History } | undefined };
@@ -53,25 +54,29 @@ function createToolbar(React: typeof import("react"), options: ReturnType<typeof
 		unread,
 		stats,
 		protectedMode,
-		pinned,
+		preserve,
 		counter,
 	}: ToolbarProps) {
 		const [settings, change] = useOptions();
 		const [panel, setPanel] = React.useState(false);
 		const trigger = React.useRef<HTMLButtonElement>(null);
+		const draft = React.useRef<ReturnType<typeof capture> | null>(null);
 		const close = React.useCallback(() => {
 			setPanel(false);
-			trigger.current?.focus();
+			if (trigger.current && draft.current?.selected) returnFocus(trigger.current, draft, () => {});
+			else trigger.current?.focus();
 		}, []);
 		return (
-			<div
-				className="vc-bar"
-				data-virtual-pinned={pinned}
-				ref={(node) => {
-					if (node) node.dataset.virtualSubs = String(counter.current);
-				}}
-			>
-				<Find zh={zh} query={query} search={search} pos={pos} select={select} hits={hits} />
+			<div className="vc-bar" ref={counter.attach}>
+				<Find
+					zh={zh}
+					query={query}
+					search={search}
+					pos={pos}
+					select={select}
+					hits={hits}
+					preserve={preserve}
+				/>
 				{session && <Earlier session={session} zh={zh} />}
 				{!bottom && (
 					<button
@@ -92,7 +97,16 @@ function createToolbar(React: typeof import("react"), options: ReturnType<typeof
 					data-virtual-settings=""
 					ref={trigger}
 					aria-expanded={panel}
-					onClick={() => setPanel(!panel)}
+					onFocus={({ currentTarget, relatedTarget }) => {
+						if (panel) return;
+						draft.current =
+							relatedTarget instanceof HTMLElement &&
+							relatedTarget.isContentEditable &&
+							currentTarget.closest("[data-phase=active]")?.contains(relatedTarget)
+								? capture(currentTarget, relatedTarget)
+								: null;
+					}}
+					onClick={() => (panel ? close() : setPanel(true))}
 				>
 					{zh ? "显示设置" : "Display"}
 				</button>
@@ -115,37 +129,30 @@ export function createReader(
 	const { useOptions, useStream } = options;
 	return function Reader({ sessionId, zh, back }: Props) {
 		const [settings] = useOptions();
-		const counter = React.useRef(0);
+		const counter = React.useMemo(subscriptions, []);
 		const source = ctx.uiConversation.binding(sessionId).target("chat");
-		const tracked = React.useMemo(() => counted(source, counter), [source]);
+		const tracked = React.useMemo(() => counter.track(source), [source, counter]);
 		const { snapshot, protectedMode, stats } = useStream(tracked, settings);
 		const index = React.useMemo(() => indexRows(project(snapshot)), [snapshot]);
 		const [bottom, setBottom] = React.useState(true);
-		const [jump, go] = React.useState<Jump>(null);
-		const [query, search] = React.useState("");
-		const [pos, select] = React.useState(0);
-		const hits = React.useMemo(() => matches(index, query), [index, query]);
-		const hit = hits.at(pos % hits.length);
+		const { controls, pinned, hit, jump } = useNavigation(React, index, bottom);
 		const image = React.useCallback(
 			(ref: ImageRef) => ctx.uiConversation.imageUrl(sessionId, ref),
 			[sessionId],
 		);
-		const session = ctx.sessions.binding(sessionId)?.session;
-		const [count, read] = React.useState(0);
-		React.useEffect(() => {
-			if (bottom) read(index.map.size);
-		}, [bottom, index.map.size]);
-		React.useEffect(() => {
-			if (hit) go((last) => ({ key: hit.key, seq: (last?.seq ?? 0) + 1 }));
-		}, [hit?.key, hit?.offset, hit?.length]);
+		const sourceSession = ctx.sessions.binding(sessionId)?.session;
+		const session = React.useMemo(
+			() =>
+				sourceSession && {
+					...counter.track(sourceSession),
+					loadOlder: () => sourceSession.loadOlder(),
+					consumeOlder: () => sourceSession.consumeOlder(),
+				},
+			[counter, sourceSession],
+		);
 		return (
 			<>
-				<Toolbar
-					{...{ zh, query, search, pos, select, hits, session, bottom, stats, protectedMode, counter }}
-					unread={index.map.size - count}
-					pinned={index.pinned.size}
-					latest={() => go((last) => ({ key: "$end", seq: (last?.seq ?? 0) + 1 }))}
-				/>
+				<Toolbar {...{ zh, session, stats, protectedMode, counter, bottom }} {...controls} />
 				{index.ambiguous && (
 					<output>
 						{zh
@@ -156,18 +163,20 @@ export function createReader(
 				{!snapshot && <output>{zh ? "正在载入会话…" : "Loading session…"}</output>}
 				<List
 					groups={index.groups}
-					pinned={index.pinned}
+					pinned={pinned}
 					jump={jump}
 					onFollow={setBottom}
 					follow={settings.follow}
 					overscan={protectedMode ? 0 : settings.overscan}
 					inner={protectedMode ? 0 : settings.inner}
-					renderRow={(key) => {
+					renderRow={(key, retained, deferredHeight) => {
 						const row = index.map.get(key);
 						return (
 							row && (
 								<Entry
 									row={row}
+									retained={retained}
+									deferredHeight={deferredHeight}
 									older={row.turn > 0 && row.turn !== index.lastTurn}
 									zh={zh}
 									back={back}
@@ -184,17 +193,70 @@ export function createReader(
 	};
 }
 
-/** Count active projection subscriptions across preference changes and view disposal. */
-function counted<T>(source: Source<T>, counter: { current: number }) {
+/** Keep the live Chat and history listener count current without scheduling a render. */
+function subscriptions() {
+	let count = 0;
+	let host: HTMLElement | null = null;
+	/** Update the live diagnostic when either subscription is acquired or released. */
+	function report() {
+		if (host) host.dataset.virtualSubs = String(count);
+	}
 	return {
-		getSnapshot: () => source.getSnapshot(),
-		subscribe(callback: () => void) {
-			const stop = source.subscribe(callback);
-			counter.current++;
-			return () => {
-				counter.current--;
-				stop();
+		attach(node: HTMLElement | null) {
+			host = node;
+			report();
+		},
+		track<T>(source: Source<T>) {
+			return {
+				getSnapshot: () => source.getSnapshot(),
+				subscribe(callback: () => void) {
+					const stop = source.subscribe(callback);
+					count++;
+					report();
+					return () => {
+						stop();
+						count--;
+						report();
+					};
+				},
 			};
 		},
 	};
+}
+
+/** Anchor unread counts to a stable row and derive each search jump from the current projection. */
+function useNavigation(React: typeof import("react"), index: ReturnType<typeof indexRows>, bottom: boolean) {
+	const [end, go] = React.useState<Jump>(null);
+	const [origin, preserve] = React.useState<string | readonly string[]>();
+	const pinned = new Set(index.pinned);
+	for (const key of typeof origin === "string" ? [origin] : (origin ?? []))
+		if (index.map.has(key)) pinned.add(key);
+	const [query, setQuery] = React.useState("");
+	/** Clearing search also cancels a pending jump to the latest row. */
+	function search(q: string) {
+		setQuery(q);
+		go(null);
+	}
+	const [pos, select] = React.useState(0);
+	const lookup = React.useMemo(() => createSearch(query), [query]);
+	const hits = React.useMemo(() => lookup(index), [lookup, index]);
+	const hit = hits.at(pos % hits.length);
+	const tail = React.useRef<string>(undefined);
+	const [unread, setUnread] = React.useState(0);
+	React.useLayoutEffect(() => {
+		if (bottom || !tail.current || !index.map.has(tail.current)) tail.current = index.tail;
+		setUnread(appended(index, tail.current));
+	}, [bottom, index]);
+	const jump = hit ? { key: hit.key, seq: hit.offset } : end;
+	const controls = {
+		query,
+		hits,
+		pos,
+		search,
+		select,
+		preserve,
+		unread,
+		latest: () => go((last) => ({ key: "$end", seq: (last?.seq ?? 0) + 1 })),
+	};
+	return { controls, pinned, hit, jump };
 }

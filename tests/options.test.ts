@@ -97,6 +97,7 @@ function fixture(patch: Partial<typeof defaults> = {}) {
 	let value = 0;
 	let now = 0;
 	const tasks = new Map<() => void, number>();
+	const frames = new Set<() => void>();
 	const source = {
 		getSnapshot: () => value,
 		subscribe(cb: () => void) {
@@ -107,6 +108,10 @@ function fixture(patch: Partial<typeof defaults> = {}) {
 	const clock = {
 		page,
 		now: () => now,
+		frame(task: () => void) {
+			frames.add(task);
+			return () => frames.delete(task);
+		},
 		schedule(task: () => void, delay: number) {
 			tasks.set(task, now + delay);
 			return () => tasks.delete(task);
@@ -116,7 +121,11 @@ function fixture(patch: Partial<typeof defaults> = {}) {
 	return {
 		stream,
 		tasks,
+		frames,
 		calls,
+		paint() {
+			for (const run of [...frames]) if (frames.delete(run)) run();
+		},
 		append() {
 			value++;
 			for (const wake of calls) wake();
@@ -136,6 +145,29 @@ function fixture(patch: Partial<typeof defaults> = {}) {
 	};
 }
 
+test("short batches deliver only the latest snapshot per foreground frame", () => {
+	const f = fixture({ batchMs: 4 });
+	const seen: number[] = [];
+	const stop = f.stream.subscribe(() => seen.push(f.stream.getSnapshot().snapshot));
+	f.append();
+	f.tick(5);
+	f.append();
+	f.tick(5);
+	f.append();
+	f.tick(6);
+	assert.deepEqual(seen, []);
+	f.paint();
+	assert.deepEqual(seen, [3]);
+	f.append();
+	f.tick(4);
+	assert.equal(f.frames.size, 1);
+	stop();
+	assert.equal(f.frames.size, 0);
+	assert.equal(f.tasks.size, 0);
+	f.paint();
+	assert.deepEqual(seen, [3]);
+});
+
 test("a burst delivers one latest snapshot, closes subscription gaps and cancels on detach", () => {
 	const f = fixture();
 	f.append();
@@ -149,6 +181,7 @@ test("a burst delivers one latest snapshot, closes subscription gaps and cancels
 	assert.equal(f.stream.getSnapshot().snapshot, 1);
 	assert.equal(f.tasks.size, 1);
 	f.tick(1);
+	f.paint();
 	assert.deepEqual(seen, [3]);
 	f.append();
 	detach();
@@ -156,6 +189,29 @@ test("a burst delivers one latest snapshot, closes subscription gaps and cancels
 	assert.equal(f.calls.size, 0);
 	f.tick(1000);
 	assert.deepEqual(seen, [3]);
+});
+
+test("hiding cancels a queued frame and flushes without frames until visible again", () => {
+	const f = fixture({ batchMs: 4, hiddenMs: 250 });
+	const seen: number[] = [];
+	const stop = f.stream.subscribe(() => seen.push(f.stream.getSnapshot().snapshot));
+	f.append();
+	f.tick(4);
+	assert.equal(f.frames.size, 1);
+	f.hide(true);
+	assert.equal(f.frames.size, 0);
+	f.append();
+	f.tick(249);
+	assert.deepEqual(seen, []);
+	f.tick(1);
+	assert.deepEqual(seen, [2]);
+	f.append();
+	f.hide(false);
+	assert.deepEqual(seen, [2, 3]);
+	f.tick(250);
+	f.paint();
+	assert.deepEqual(seen, [2, 3]);
+	stop();
 });
 
 test("only a hidden page throttles immediate updates and returning flushes the latest state", () => {
@@ -185,6 +241,32 @@ test("only a hidden page throttles immediate updates and returning flushes the l
 	assert.equal(instant.stream.getSnapshot().snapshot, 1);
 	assert.equal(instant.tasks.size, 0);
 	stop();
+});
+
+test("the HUD and a ready batch notify together without releasing the next batch early", () => {
+	const f = fixture({ hud: true, batchMs: 4 });
+	const seen: [number, string][] = [];
+	const stop = f.stream.subscribe(() => {
+		const { snapshot, stats } = f.stream.getSnapshot();
+		seen.push([snapshot, stats]);
+	});
+	f.append();
+	f.tick(4);
+	f.tick(16);
+	f.append();
+	assert.deepEqual(seen, []);
+	f.paint();
+	assert.deepEqual(seen, [[2, "P95 +0 ms"]]);
+	f.tick(30);
+	f.append();
+	f.paint();
+	assert.equal(f.stream.getSnapshot().snapshot, 2);
+	f.tick(4);
+	f.paint();
+	assert.equal(f.stream.getSnapshot().snapshot, 3);
+	assert.equal(f.stream.getSnapshot().stats, "P95 +10 ms");
+	stop();
+	assert.equal(f.tasks.size + f.frames.size, 0);
 });
 
 test("the HUD is visible before data arrives and monitoring alone never enables protection", () => {
@@ -234,12 +316,14 @@ test("protection can recover after a visibility change even when the stream beco
 	const stop = f.stream.subscribe(() => {});
 	f.append();
 	for (let i = 0; i < 3; i++) f.tick(100);
+	f.paint();
 	assert.equal(f.stream.getSnapshot().protectedMode, true);
 	assert.equal(f.stream.getSnapshot().stats, "");
 	f.hide(true);
 	assert.equal(f.tasks.size, 0);
 	f.hide(false);
 	for (let i = 0; i < 6; i++) f.tick(20);
+	f.paint();
 	assert.equal(f.stream.getSnapshot().protectedMode, false);
 	assert.equal(f.tasks.size, 0);
 	stop();
@@ -251,6 +335,7 @@ test("a detached subscription cannot restart timers or leave stale protection on
 	const pending = [...f.calls][0];
 	f.append();
 	for (let i = 0; i < 3; i++) f.tick(100);
+	f.paint();
 	assert.equal(f.stream.getSnapshot().protectedMode, true);
 	stop();
 	pending();

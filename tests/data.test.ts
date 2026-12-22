@@ -268,3 +268,23 @@ test("only pass raster metadata to the attachment loader, preserving media place
 	assert.match(rows[0].text, /before.*photo\.png.*23.*45.*note\.txt.*16.*after/s);
 	assert.ok(!JSON.stringify(rows).includes("private"));
 });
+
+test("show a registered extension by name without reading its opaque fields", () => {
+	const visible = {
+		...node("c", "sample/card", {}),
+		get data() {
+			throw Error("opaque extension data read");
+		},
+	};
+	const entries = project(snapshot(visible));
+	assert.equal(entries[0].kind, "other");
+	assert.equal(entries[0].text, "sample/card");
+});
+test("a replacement with the same key and a different anchor gets a distinct display identity", () => {
+	const base = node("c", "user", { content: [text("value")] });
+	const read = (anchorSeq: number) => {
+		const replacement = { ...base, anchorSeq };
+		return project(snapshot(replacement))[0].key;
+	};
+	assert.notEqual(read(12), read(13));
+});
