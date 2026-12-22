@@ -5,7 +5,7 @@
 	"description": "An independent virtualized conversation view for DeepSeek Harness.",
 	"type": "module",
 	"engines": {
-		"node": ">=22.14",
+		"node": "^24.22.3 || >=26.13.1",
 		"dsh": "0.3.0-rc.4"
 	},
 	"exports": {
