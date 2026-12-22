@@ -31,13 +31,17 @@ function address(node: Node) {
 	const href = node instanceof HTMLAnchorElement ? node.href : undefined;
 	return () => {
 		if (!row.isConnected) return null;
-		if (row.contains(node)) return node;
+		if (row.contains(node) && !(node instanceof Text)) return node;
 		let result: Node = row;
 		for (const index of path) {
 			if (!result.childNodes[index]) return null;
 			result = result.childNodes[index];
 		}
-		if (result.nodeName !== node.nodeName || result.textContent !== text) return null;
+		if (result.nodeName !== node.nodeName) return null;
+		// Streaming can append to the same text node or rebuild it after clearing a highlight.
+		if (result instanceof Text && text !== null) {
+			if (!result.data.startsWith(text)) return null;
+		} else if (result.textContent !== text) return null;
 		if (result instanceof HTMLAnchorElement && result.href !== href) return null;
 		return result;
 	};

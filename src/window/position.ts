@@ -12,6 +12,7 @@ export type Position = {
 	key?: string;
 	offset: number;
 	jump: Jump;
+	lastSearch?: Jump;
 	center?: string;
 	awaitingEnd?: string;
 };
@@ -22,7 +23,8 @@ type Screen = { height: number; follow: boolean; jump: Jump; mark?: Metrics["mar
 /** Keep centering through measurement updates until an actual scroll takes precedence. */
 function destination(jump: Jump, previous?: Position) {
 	if (!jump) return;
-	const last = previous?.jump;
+	// A stream update can temporarily remove a highlight while the same query is rescanned.
+	const last = jump.key === "$end" ? previous?.jump : previous?.lastSearch;
 	if (last?.key === jump.key && last.seq === jump.seq) return previous?.center;
 	return jump.key;
 }
@@ -56,6 +58,7 @@ export function locate(index: Layout, screen: Screen, previous?: Position, scrol
 		key: row?.key,
 		offset: top - (row?.top ?? 0),
 		jump,
+		lastSearch: jump && jump.key !== "$end" ? jump : previous?.lastSearch,
 		center: rowToCenter?.key,
 		awaitingEnd: scrollTop === undefined && latest && tail?.estimated ? tail.key : undefined,
 	};

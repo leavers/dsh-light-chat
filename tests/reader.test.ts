@@ -140,3 +140,39 @@ test("a history prepend does not increase unread counts and a missing anchor is 
 	assert.equal(appended(index, "a"), 1);
 	assert.equal(appended(index, "missing"), 0);
 });
+
+test("an interrupted search resumes inside a large immutable row while the tail changes", async (t) => {
+	let now = 0;
+	t.mock.method(performance, "now", () => {
+		now += 6;
+		return now;
+	});
+	const search = createSearch("needle");
+	const old = { ...row, text: `${"é林π界‥ test ".repeat(40000)}needle` };
+	for (let i = 0; i < 24; i++) {
+		const signal = new AbortController();
+		const scan = search.scan(indexRows([old, { ...row, key: "tail", text: String(i) }]), signal.signal);
+		signal.abort();
+		const hits = await scan;
+		if (hits) {
+			assert.deepEqual(hits.at(0), { key: "a", offset: 440000, length: 6 });
+			return;
+		}
+	}
+	assert.fail("No progress across publications");
+});
+test("abort releases the scheduled search immediately, even without another timer tick", async (t) => {
+	let now = 0;
+	t.mock.method(performance, "now", () => {
+		now += 6;
+		return now;
+	});
+	const timers = () => process.getActiveResourcesInfo().filter((k) => k === "Timeout").length;
+	const before = timers();
+	const controller = new AbortController();
+	const task = createSearch("x").scan(indexRows([row]), controller.signal);
+	assert.equal(timers(), before + 1);
+	controller.abort();
+	assert.equal(timers(), before);
+	assert.equal(await task, undefined);
+});

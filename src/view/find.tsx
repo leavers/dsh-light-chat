@@ -16,7 +16,8 @@ type FindProps = {
 function useOrigin(React: typeof import("react"), preserve: FindProps["preserve"]) {
 	const origin = React.useRef<ReturnType<typeof capture> | null>(null);
 	const [closing, close] = React.useState<HTMLElement | null>(null);
-	React.useLayoutEffect(() => {
+	// A streaming sibling fills its text node during its layout effect.
+	React.useEffect(() => {
 		if (!closing) return;
 		return returnFocus(closing, origin, () => {
 			preserve();

@@ -68,26 +68,58 @@ function* scan(text: string, term: string) {
 		},
 	};
 }
+/** Settle the waiting scan on cancellation even when the tab is hidden and timers stall. */
+function pause(signal: AbortSignal) {
+	return new Promise<void>((resolve) => {
+		const finish = () => {
+			clearTimeout(timer);
+			signal.removeEventListener("abort", finish);
+			resolve();
+		};
+		const timer = setTimeout(finish, 0);
+		signal.addEventListener("abort", finish, { once: true });
+		if (signal.aborted) finish();
+	});
+}
+
 /** Each cache belongs to just one query. Immutable rows can be reused across appends. */
 export function createSearch(query: string) {
 	const term = fold(query);
 	/** Cached offsets are independent of the display order of a row. */
 	type RowHits = { count: number; offset(i: number): number };
 	const seen = new WeakMap<Row, RowHits>();
+	const partial = new WeakMap<Row, ReturnType<typeof scan>>();
+	/** Keep unfinished pages attached to the immutable row across cancelled snapshots. */
+	function* resume(row: Row): Generator<void, RowHits> {
+		let cursor = partial.get(row);
+		if (!cursor) {
+			cursor = scan(row.text, term);
+			partial.set(row, cursor);
+		}
+		for (;;) {
+			const cached = seen.get(row);
+			if (cached) return cached;
+			const part = cursor.next();
+			if (part.done) {
+				seen.set(row, part.value);
+				partial.delete(row);
+				return part.value;
+			}
+			yield;
+		}
+	}
 	/** Share the same iterator between static lookups and the live reader. */
 	function* pages(index: Index): Generator<void, Hits> {
 		let length = 0;
+		let remaining = index.map.size;
 		const ranges: { key: string; start: number; result: RowHits }[] = [];
 		if (term && !index.ambiguous)
 			for (const [key, row] of index.map) {
-				let result = seen.get(row);
-				if (!result) {
-					result = yield* scan(row.text, term);
-					seen.set(row, result);
-				}
+				const cached = seen.get(row);
+				const result = cached ?? (yield* resume(row));
 				if (result.count) ranges.push({ key, start: length, result });
 				length += result.count;
-				yield;
+				if (--remaining && !cached) yield;
 			}
 		return {
 			length,
@@ -113,7 +145,7 @@ export function createSearch(query: string) {
 				const part = it.next();
 				if (part.done) return part.value;
 			} while (performance.now() - start < 5);
-			await new Promise<void>((done) => setTimeout(done, 0));
+			await pause(signal);
 		}
 		return undefined;
 	};

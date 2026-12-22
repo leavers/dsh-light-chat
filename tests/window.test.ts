@@ -363,3 +363,62 @@ test("long turns and history have independent preload bounds, including remote p
 	assert.deepEqual(keys({ overscan: 0 }), ["c-499", "c-500", "c-501", "e-12"]);
 	assert.deepEqual(keys({ inner: 0 }), ["b-999", "c-500", "d-0", "e-12"]);
 });
+
+test("a temporarily missing highlight during streaming cannot replay a dismissed jump", () => {
+	const index = layout([turn("t", 100)], new Map());
+	const screen = { height: 400, follow: true, jump: { key: "t-99", seq: 1 } };
+	const initial = locate(index, screen);
+	const read = locate(index, screen, initial, 0);
+	const scanning = locate(index, { ...screen, jump: null }, read);
+	const resumed = locate(index, screen, scanning);
+	assert.equal(resumed.top, 0);
+	assert.equal(locate(index, { ...screen, jump: { key: "t-99", seq: 2 } }, resumed).top, initial.top);
+});
+
+const streamFixture = `
+ import {createReader} from './src/view/reader.tsx';
+ import {createOptions} from './src/options/index.ts';
+ document.querySelector('main').dataset.virtualChat='';
+ const nodes=new Map(Array.from({length:100},(_,n)=>[String(n),{key:String(n),kind:'user',visibility:'visible',location:{},data:{content:[{kind:'text',text:'line '+n}]}}]));
+ let snapshot; const listeners=new Set();
+ const chat={getSnapshot:()=>snapshot,subscribe(fn){listeners.add(fn);return ()=>listeners.delete(fn)}};
+ window.append=text=>{
+  nodes.set('answer',{key:'answer',kind:'assistant-step',visibility:'visible',location:{},data:{status:'running',blocks:[{kind:'text',text}]}});
+  snapshot={order:[...nodes.keys()],nodes};for(const notify of listeners)notify();
+ };
+ append('Hello answer');
+ const ctx={uiConversation:{binding:()=>({target:()=>chat})},sessions:{binding:()=>undefined}};
+ const Reader=createReader(React,ctx,createOptions(React));
+ flushSync(()=>root.render(React.createElement(Reader,{sessionId:'one',zh:false,back:()=>{}})));
+`;
+test(
+	"streaming search respects manual scrolling and restores an unchanged selected prefix",
+	browserOptions,
+	async (t) => {
+		const page = await mount(t, streamFixture);
+		const answer = page.locator("[data-kind=assistant] .vc-body");
+		await answer.click();
+		await answer.evaluate((n) => {
+			const selection = getSelection();
+			if (!selection || !n.firstChild) throw Error("Expected selectable streaming text");
+			selection.setBaseAndExtent(n.firstChild, 5, n.firstChild, 1);
+		});
+		const search = page.getByRole("searchbox");
+		assert.equal(await page.evaluate("String(getSelection())"), "ello");
+		await search.click();
+		await page.keyboard.insertText("answer");
+		await page.locator("mark").waitFor();
+		await page.evaluate("list.scrollTop=0");
+		await page.waitForFunction("row(0)");
+		await page.evaluate(`append('Hello answer and more')`);
+		await page.waitForFunction(`document.querySelector('mark')?.parentElement.textContent.endsWith('more')`);
+		assert.equal(await page.evaluate("list.scrollTop"), 0);
+		await search.press("Enter");
+		await page.waitForFunction("list.scrollTop>1000");
+		await search.press("Escape");
+		assert.deepEqual(
+			await page.evaluate("[String(getSelection()),getSelection().anchorOffset,getSelection().focusOffset]"),
+			["ello", 5, 1],
+		);
+	},
+);
