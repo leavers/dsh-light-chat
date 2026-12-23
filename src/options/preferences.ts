@@ -1,5 +1,5 @@
 // Only presentation choices live here. Never persist diagnostics or session data.
-const key = "dsh-virtual-chat:settings:v1";
+const key = "dsh-light-chat:settings:v1";
 /** Browsers can throw even while resolving window.localStorage. */
 type Local = () => Pick<Storage, "getItem" | "setItem">;
 

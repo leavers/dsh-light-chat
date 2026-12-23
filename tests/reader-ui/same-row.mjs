@@ -7,7 +7,7 @@ export const markdown =
 async function checkUnmount(page, input, visibleMark) {
 	const word = "Benchmark question 3";
 	await locate(page, input, word, visibleMark);
-	const body = page.locator("[data-virtual-chat]").getByText(word, { exact: true });
+	const body = page.locator("[data-light-chat]").getByText(word, { exact: true });
 	await body.click();
 	await body.selectText();
 	await input.click();
@@ -37,7 +37,7 @@ async function checkUnmount(page, input, visibleMark) {
 		await page.keyboard.press("Escape");
 		assert.equal(await input.inputValue(), "");
 		await page.evaluate(() => document.querySelector("[data-virtual-back]").click());
-		await page.locator("[data-virtual-chat]").waitFor({ state: "detached" });
+		await page.locator("[data-light-chat]").waitFor({ state: "detached" });
 	} finally {
 		remaining = await page.evaluate(() => window.finishFrames());
 	}
@@ -54,7 +54,7 @@ async function locate(page, input, word, visibleMark) {
 
 /** Match the row that contains the selection and verify both endpoints after remount. */
 async function selectedText(page, target, word, visibleMark) {
-	const input = page.locator("[data-virtual-chat]").getByRole("searchbox");
+	const input = page.locator("[data-light-chat]").getByRole("searchbox");
 	await locate(page, input, word, visibleMark);
 	await target.click();
 	await target.evaluate((node) => getSelection().setBaseAndExtent(node.firstChild, 5, node.firstChild, 1));
@@ -81,7 +81,7 @@ async function selectedText(page, target, word, visibleMark) {
 
 /** Repeated labels must restore the exact link, even though it disappeared during search. */
 export async function sameRow(t, page, visibleMark) {
-	const reader = page.locator("[data-virtual-chat]");
+	const reader = page.locator("[data-light-chat]");
 	const input = reader.getByRole("searchbox");
 	await t.test("restore selected user text", () =>
 		selectedText(

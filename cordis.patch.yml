@@ -1,3 +1,3 @@
 - insert:
-    - id: virtual-chat
-      name: dsh-virtual-chat
+    - id: light-chat
+      name: dsh-light-chat

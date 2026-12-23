@@ -1,7 +1,7 @@
 // This function runs unchanged in both engines. Store only the current batch's samples.
 export function install(virtual) {
 	const all = (selector) => Array.from(document.querySelectorAll(selector));
-	const root = () => document.querySelector(virtual ? "[data-virtual-chat]" : "[data-chat-flow]");
+	const root = () => document.querySelector(virtual ? "[data-light-chat]" : "[data-chat-flow]");
 	const find = (selector, re) => all(selector).find((el) => re.test(el.innerText.trim()));
 	let selected = false;
 	let expanded = false;
@@ -20,13 +20,13 @@ export function install(virtual) {
 			expanded = !!workspace;
 		}
 		if (virtual && !switched && !root() && selected) {
-			const tab = find("button,[role=tab]", /^(Virtual|轻量)$/);
+			const tab = find("button,[role=tab]", /^(Light Chat|轻量)$/);
 			tab?.click();
 			switched = !!tab;
 		}
 		const rendered = root()?.innerText;
 		if (virtual && rendered?.includes("Cannot display this session"))
-			throw Error("Virtual view failed to render");
+			throw Error("Light Chat failed to render");
 		return !!rendered?.includes("Check sample");
 	}
 	let previous = performance.now();

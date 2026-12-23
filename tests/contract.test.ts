@@ -28,7 +28,7 @@ function host() {
 	const views = new Set<unknown>();
 	const ctx = {
 		effect,
-		locale: { register: () => () => {}, bind: () => () => "Virtual" },
+		locale: { register: () => () => {}, bind: () => () => "Light Chat" },
 		sessions: { binding: () => undefined },
 		uiConversation: {
 			binding: () => undefined,
@@ -126,7 +126,7 @@ test("wrong version, replacement occupants and incomplete builders leave no tab"
 	}
 });
 
-const { CHROMIUM_PATH, VIRTUAL_CHAT_REACT_MODULES } = process.env;
+const { CHROMIUM_PATH, LIGHT_CHAT_REACT_MODULES } = process.env;
 async function browserFixture(modules: string) {
 	const result = await build({
 		nodePaths: [modules],
@@ -186,10 +186,10 @@ async function browserFixture(modules: string) {
 test(
 	"reader crashes never auto-return over a draft or pending interaction",
 	{
-		skip: !(CHROMIUM_PATH && VIRTUAL_CHAT_REACT_MODULES),
+		skip: !(CHROMIUM_PATH && LIGHT_CHAT_REACT_MODULES),
 	},
 	async (t) => {
-		assert.ok(VIRTUAL_CHAT_REACT_MODULES);
+		assert.ok(LIGHT_CHAT_REACT_MODULES);
 		const browser = await chromium.launch({ executablePath: CHROMIUM_PATH });
 		t.after(() => browser.close());
 		const page = await browser.newPage();
@@ -201,9 +201,9 @@ test(
 		);
 		await page.goto("http://fixture.test/");
 		await page.evaluate(() =>
-			localStorage.setItem("dsh-virtual-chat:settings:v1", JSON.stringify({ autoReturn: true })),
+			localStorage.setItem("dsh-light-chat:settings:v1", JSON.stringify({ autoReturn: true })),
 		);
-		await page.addScriptTag({ content: await browserFixture(VIRTUAL_CHAT_REACT_MODULES) });
+		await page.addScriptTag({ content: await browserFixture(LIGHT_CHAT_REACT_MODULES) });
 		await page.addScriptTag({ content: client });
 		assert.match(await page.evaluate("trial({loading:true})"), /Loading session/);
 		const run = (option: unknown) =>

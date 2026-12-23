@@ -5,7 +5,7 @@ import { available, type Protection, safeToLeave } from "./view/guards.ts";
 import { createReader, type ReaderHost } from "./view/reader.tsx";
 import { style } from "./view/style.ts";
 
-const id = "dsh-virtual-chat";
+const id = "dsh-light-chat";
 /** React comes from the active DSH module loader. */
 type Api = typeof import("react");
 /** Only read faces and slot lifetime management are exposed to the view. */
@@ -88,7 +88,7 @@ function register(ctx: Context, React: Api) {
 		)
 	)
 		return;
-	ctx.effect(() => ctx.locale.register(id, { en: { label: "Virtual" }, zh: { label: "轻量" } }));
+	ctx.effect(() => ctx.locale.register(id, { en: { label: "Light Chat" }, zh: { label: "轻量" } }));
 	const t = ctx.locale.bind(id);
 	const options = createOptions(React);
 	const Reader = createReader(React, ctx, options);
@@ -103,7 +103,7 @@ function register(ctx: Context, React: Api) {
 					const zh = t("label") === "轻量";
 					const back = React.useCallback(() => original(root.current), []);
 					return (
-						<section data-virtual-chat="" ref={root}>
+						<section data-light-chat="" ref={root}>
 							<style>{style}</style>
 							<div className="vc-bar">
 								<button className="vc-btn" data-virtual-back="" type="button" onClick={back}>

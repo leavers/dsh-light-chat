@@ -16,7 +16,7 @@ async function settle(page) {
 
 /** Leave the original button well outside the viewport before returning focus. */
 export async function rowFocus(page, last, visibleMark) {
-	const reader = page.locator("[data-virtual-chat]");
+	const reader = page.locator("[data-light-chat]");
 	const source = reader.getByRole("button", { name: new RegExp(`Check sample ${last} file 1`) });
 	await source.focus();
 	const input = reader.getByRole("searchbox");
@@ -44,7 +44,7 @@ export async function composerFocus(page) {
 	const composer = page.locator(
 		"[data-composer-input][contenteditable=true], [contenteditable=true][role=textbox]",
 	);
-	const input = page.locator("[data-virtual-chat]").getByRole("searchbox");
+	const input = page.locator("[data-light-chat]").getByRole("searchbox");
 	await composer.click();
 	const draft = "ExampleDraft";
 	await page.keyboard.insertText(draft);
@@ -72,7 +72,7 @@ export async function composerFocus(page) {
 
 /** Verify focus retention independently of the active search and of running steps. */
 export async function diagnostics(page) {
-	const reader = page.locator("[data-virtual-chat]");
+	const reader = page.locator("[data-light-chat]");
 	const pinned = reader.locator("[data-virtual-pinned]");
 	const count = async () => Number(await pinned.getAttribute("data-virtual-pinned"));
 	const input = reader.getByRole("searchbox");
@@ -93,7 +93,7 @@ export async function diagnostics(page) {
 
 /** An explicitly open long result must stay at its first line when the mark disappears. */
 export async function longResult(page, visibleMark) {
-	const reader = page.locator("[data-virtual-chat]");
+	const reader = page.locator("[data-light-chat]");
 	const input = reader.getByRole("searchbox");
 	const start = reader.getByRole("button", { name: /Check sample 1 file 0/ });
 	await input.fill("Check sample 1 file 0");
@@ -115,7 +115,7 @@ export async function longResult(page, visibleMark) {
 
 /** Select real transcript text on a row that will otherwise unmount during search. */
 export async function messageSelection(page, visibleMark) {
-	const reader = page.locator("[data-virtual-chat]");
+	const reader = page.locator("[data-light-chat]");
 	const input = reader.getByRole("searchbox");
 	const text = "Benchmark question 3";
 	await input.fill(text);
@@ -141,7 +141,7 @@ export async function messageSelection(page, visibleMark) {
 
 /** An older reply must remain accessible after disabling idle folding. */
 export async function idleFold(page, visibleMark) {
-	const reader = page.locator("[data-virtual-chat]");
+	const reader = page.locator("[data-light-chat]");
 	const input = reader.getByRole("searchbox");
 	const text = "Progress 77 checking sample files and comparing the results.";
 	await input.fill(text);
@@ -172,7 +172,7 @@ export async function idleFold(page, visibleMark) {
 
 /** Change the preference via the keyboard so the transcript selection is undisturbed. */
 export async function selectedReply(page, visibleMark) {
-	const reader = page.locator("[data-virtual-chat]");
+	const reader = page.locator("[data-light-chat]");
 	const text = "Progress 70 checking sample files and comparing the results.";
 	const input = reader.getByRole("searchbox");
 	await input.fill(text);

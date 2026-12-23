@@ -58,18 +58,16 @@ async function configure(page, changes) {
 	}
 	await panel.getByRole("button", { name: "Close" }).click();
 	await panel.waitFor({ state: "detached" });
-	assert.ok(await page.locator("[data-virtual-chat]").isVisible());
-	const settings = await page.evaluate(() =>
-		JSON.parse(localStorage.getItem("dsh-virtual-chat:settings:v1")),
-	);
+	assert.ok(await page.locator("[data-light-chat]").isVisible());
+	const settings = await page.evaluate(() => JSON.parse(localStorage.getItem("dsh-light-chat:settings:v1")));
 	for (const [name, value] of Object.entries(changes)) assert.equal(settings[name], value, name);
 }
 
-async function selectVirtual(page) {
-	const root = page.locator("[data-virtual-chat]");
+async function selectLightChat(page) {
+	const root = page.locator("[data-light-chat]");
 	if (!(await root.isVisible()))
 		await page
-			.getByText(/^(Virtual|轻量)$/)
+			.getByText(/^(Light Chat|轻量)$/)
 			.first()
 			.click();
 	await root.waitFor();
@@ -77,9 +75,9 @@ async function selectVirtual(page) {
 
 async function remount(page, exit, check) {
 	await exit.click();
-	await page.locator("[data-virtual-chat]").waitFor({ state: "detached" });
+	await page.locator("[data-light-chat]").waitFor({ state: "detached" });
 	await check();
-	await selectVirtual(page);
+	await selectLightChat(page);
 	await check();
 }
 
@@ -94,7 +92,7 @@ async function draft(page, editor, virtual) {
 		assert.equal(await editor.evaluate(() => window.getSelection()?.toString()), "p");
 		assert.equal(await editor.innerText(), "Run the loop");
 	}
-	if (virtual) await selectVirtual(page);
+	if (virtual) await selectLightChat(page);
 	await check();
 	if (virtual) {
 		await configure(page, virtual);
@@ -176,7 +174,7 @@ export async function scenario({ page, virtual, home, compact, chat }) {
 		await editor.fill(s);
 		await editor.press("Enter");
 	};
-	const conversation = virtual ? page.locator("[data-virtual-chat]") : page;
+	const conversation = virtual ? page.locator("[data-light-chat]") : page;
 	const see = (s) => conversation.getByText(s).first().waitFor();
 	await start(page, editor, virtual, record);
 	await send("Start waiting");
@@ -192,7 +190,7 @@ export async function scenario({ page, virtual, home, compact, chat }) {
 		.click();
 	await page.getByText("Other session ready", { exact: true }).last().waitFor();
 	await session.click();
-	if (virtual) await selectVirtual(page);
+	if (virtual) await selectLightChat(page);
 	await see("Waiting for input");
 	await send("Additional input");
 	await page.getByText("Additional input").first().waitFor();
@@ -204,7 +202,7 @@ export async function scenario({ page, virtual, home, compact, chat }) {
 	await record({ text: "Waiting for stop", status: "running" });
 	await page.reload();
 	await session.click();
-	if (virtual) await selectVirtual(page);
+	if (virtual) await selectLightChat(page);
 	await see("Waiting for stop");
 	await record({ text: "Waiting for stop", status: "running" });
 	await page.getByRole("button", { name: /Stop/i }).first().click();

@@ -22,11 +22,11 @@ test("the list bundles without a runtime React import", async () => {
 	assert.ok(Object.keys(result.metafile.inputs).every((input) => input.startsWith("src/window/")));
 });
 
-const { CHROMIUM_PATH, VIRTUAL_CHAT_REACT_MODULES } = process.env;
-const browserOptions = { skip: !(CHROMIUM_PATH && VIRTUAL_CHAT_REACT_MODULES) };
+const { CHROMIUM_PATH, LIGHT_CHAT_REACT_MODULES } = process.env;
+const browserOptions = { skip: !(CHROMIUM_PATH && LIGHT_CHAT_REACT_MODULES) };
 
 async function mount(t: TestContext, fixture: string) {
-	assert.ok(VIRTUAL_CHAT_REACT_MODULES);
+	assert.ok(LIGHT_CHAT_REACT_MODULES);
 	const source = `
     import React from 'react';
     import {createRoot} from 'react-dom/client';
@@ -39,7 +39,7 @@ async function mount(t: TestContext, fixture: string) {
     window.list=document.querySelector('[data-virtual-scroll]');
   `;
 	const result = await build({
-		nodePaths: [VIRTUAL_CHAT_REACT_MODULES],
+		nodePaths: [LIGHT_CHAT_REACT_MODULES],
 		stdin: { resolveDir: process.cwd(), contents: source },
 		write: false,
 		bundle: true,
@@ -381,7 +381,7 @@ test("a temporarily missing highlight during streaming cannot replay a dismissed
 const streamFixture = `
  import {createReader} from './src/view/reader.tsx';
  import {createOptions} from './src/options/index.ts';
- document.querySelector('main').dataset.virtualChat='';
+ document.querySelector('main').dataset.lightChat='';
  const nodes=new Map(Array.from({length:100},(_,n)=>[String(n),{key:String(n),kind:'user',visibility:'visible',location:{},data:{content:[{type:'text',text:'line '+n}]}}]));
  let snapshot; const listeners=new Set();
  const chat={getSnapshot:()=>snapshot,subscribe(fn){listeners.add(fn);return ()=>listeners.delete(fn)}};

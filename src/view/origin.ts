@@ -9,7 +9,7 @@ export function withinSearch(control: HTMLElement, target: EventTarget | null) {
 
 /** A focused offscreen button would otherwise unmount on focusout before search receives focus. */
 export function handoff(input: HTMLInputElement, preserve: (key: string) => void) {
-	const view = input.closest<HTMLElement>("[data-virtual-chat]");
+	const view = input.closest<HTMLElement>("[data-light-chat]");
 	/** Capture the key before the list's bubbling focusout handler releases it. */
 	function leaving(event: FocusEvent) {
 		if (!(event.target instanceof HTMLElement) || !withinSearch(input, event.relatedTarget)) return;
@@ -73,7 +73,7 @@ function snapshot(node: HTMLElement | null, scroll: HTMLElement | null) {
 export function capture(control: HTMLElement, from: EventTarget | null) {
 	const node = from instanceof HTMLElement && !from.closest(".vc-bar") ? from : null;
 	const scroll =
-		control.closest("[data-virtual-chat]")?.querySelector<HTMLElement>("[data-virtual-scroll]") ?? null;
+		control.closest("[data-light-chat]")?.querySelector<HTMLElement>("[data-virtual-scroll]") ?? null;
 	const selected = snapshot(node, scroll);
 	const keys: string[] = [];
 	for (const row of scroll?.querySelectorAll<HTMLElement>("[data-virtual-step][data-key]") ?? []) {

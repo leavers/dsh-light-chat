@@ -1,6 +1,6 @@
-# dsh-virtual-chat
+# dsh-light-chat
 
-Read long [DeepSeek Harness](https://github.com/deepseek-ai/DeepSeek-Harness) conversations in a separate **Virtual** tab. The reader mounts a window of turns and a window of rows inside each turn, so a single turn with hundreds of tool calls can stay small on screen. DSH keeps its own composer, submission controls, approvals and questions.
+Read long [DeepSeek Harness](https://github.com/deepseek-ai/DeepSeek-Harness) conversations in a separate **Light Chat** tab. The reader mounts a window of turns and a window of rows inside each turn, so a single turn with hundreds of tool calls can stay small on screen. DSH keeps its own composer, submission controls, approvals and questions.
 
 This build targets **DSH Web 0.3.0-rc.4**. The client checks the runtime version before registering its view. Keep using Chat on other versions until their conversation interfaces have been tested.
 
@@ -9,14 +9,14 @@ This build targets **DSH Web 0.3.0-rc.4**. The client checks the runtime version
 Use Node.js 26 and pnpm 12.3.4 to build the plugin.
 
 ```sh
-git clone https://github.com/leavers/dsh-virtual-chat.git
-cd dsh-virtual-chat
+git clone https://github.com/leavers/dsh-light-chat.git
+cd dsh-light-chat
 pnpm install --frozen-lockfile --ignore-scripts
 pnpm build
 pwd
 ```
 
-In DSH Web, open **Plugins → Add plugin**, enter the absolute directory printed by `pwd`, enable the plugin and reload the page. Keep that directory in place while installed. Open a session and select **Virtual**. Use **Back to Chat** for the original view or to interact with a specialized card. To uninstall, return to Chat and remove the plugin in DSH.
+In DSH Web, open **Plugins → Add plugin**, enter the absolute directory printed by `pwd`, enable the plugin and reload the page. Keep that directory in place while installed. Open a session and select **Light Chat**. Use **Back to Chat** for the original view or to interact with a specialized card. To uninstall, return to Chat and remove the plugin in DSH.
 
 ## Read and search
 
@@ -44,10 +44,10 @@ pnpm build
 runtime=$(mktemp -d)
 npm install --prefix "$runtime" --no-audit --no-fund @deepseek-ai/dsh@0.3.0-rc.4 react@19 react-dom@19
 export DSH_INSTALL_DIR="$runtime/node_modules/@deepseek-ai/dsh"
-export VIRTUAL_CHAT_REACT_MODULES="$runtime/node_modules"
+export LIGHT_CHAT_REACT_MODULES="$runtime/node_modules"
 export CHROMIUM_PATH="$(command -v chromium || command -v google-chrome)"
 pnpm pack --pack-destination "$runtime"
-tar -xzf "$runtime"/dsh-virtual-chat-*.tgz -C "$runtime"
+tar -xzf "$runtime"/dsh-light-chat-*.tgz -C "$runtime"
 export VIRTUAL_PACKAGE="$runtime/package"
 pnpm test
 pnpm test:reader
@@ -59,7 +59,7 @@ Remove the temporary runtime directory after testing. `pnpm format` applies Biom
 
 The browser suites create temporary sessions with synthetic events. The agent suite compares requests, tool results and side effects against Chat using a scripted model. The short performance check compares timer intervals, rendered step lag and page element count against Chat on the same runner.
 
-For a longer diagnostic, run each command with `VIRTUAL_PACKAGE` unset for Chat and set to the unpacked plugin for Virtual. Each batch reports JSON, including the measured interval of a 20 ms timer and the rendered step count 700 ms after the batch. `CHECK=1` enforces the final batch targets of 60 ms P95, two steps of lag and 5,000 elements. These are targets for a controlled run, not guaranteed latencies.
+For a longer diagnostic, run each command with `VIRTUAL_PACKAGE` unset for Chat and set to the unpacked plugin for Light Chat. Each batch reports JSON, including the measured interval of a 20 ms timer and the rendered step count 700 ms after the batch. `CHECK=1` enforces the final batch targets of 60 ms P95, two steps of lag and 5,000 elements. These are targets for a controlled run, not guaranteed latencies.
 
 ```sh
 BASE=1000 ACTIVE=0 BATCH=6 COUNT=40 DELAY=105 pnpm bench

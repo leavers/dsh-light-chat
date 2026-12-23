@@ -69,9 +69,9 @@ async function openReader(t, markdown) {
 /** Select the synthetic session as soon as its tree item appears, including on reload. */
 async function selectSession(page, trial) {
 	await page.evaluate(install, true);
-	await until(trial, async function virtualChat() {
-		if (await page.locator("[data-virtual-chat] [role=alert]").count())
-			throw Error(`Virtual reader failed during session binding. ${trial.error ?? ""}`);
+	await until(trial, async function lightChat() {
+		if (await page.locator("[data-light-chat] [role=alert]").count())
+			throw Error(`Light Chat failed during session binding. ${trial.error ?? ""}`);
 		return page.evaluate(() => window.perfTrial.ready());
 	});
 }
@@ -142,7 +142,7 @@ async function capture(page, size) {
 
 /** Verify the same interactions at each size without changing the host session. */
 async function interact(page, size) {
-	const reader = page.locator("[data-virtual-chat]");
+	const reader = page.locator("[data-light-chat]");
 	const last = reader
 		.locator("article[data-kind=tool]")
 		.filter({ hasText: `Check sample ${base + 1} file 1` });

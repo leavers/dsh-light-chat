@@ -72,7 +72,7 @@ function createField(React: typeof import("react")) {
 
 /** The composer and wrapped toolbars can both change the available height. */
 function fitPanel(panel: HTMLDialogElement | null) {
-	const view = panel?.closest("[data-virtual-chat]");
+	const view = panel?.closest("[data-light-chat]");
 	const toolbar = panel?.parentElement;
 	if (!panel || !view || !toolbar) return;
 	const fit = () => {
@@ -102,7 +102,7 @@ export function createPanel(React: typeof import("react")) {
 					origin.focus({ preventScroll: true });
 			};
 		}, []);
-		const title = zh ? "轻量视图设置" : "Virtual view settings";
+		const title = zh ? "轻量视图设置" : "Light Chat settings";
 		return (
 			<dialog
 				data-virtual-options=""

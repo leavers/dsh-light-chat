@@ -30,7 +30,7 @@ const variants = {
 	},
 };
 for (const [name, settings] of Object.entries(variants)) {
-	test(`Chat and Virtual send identical agent requests and produce identical effects (${name})`, async (t) => {
+	test(`Chat and Light Chat send identical agent requests and produce identical effects (${name})`, async (t) => {
 		t.diagnostic(
 			compact
 				? "Native baseline includes a compaction request and the next model context"

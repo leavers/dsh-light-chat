@@ -22,7 +22,7 @@ async function prepare(home, virtual) {
 	if (profile) overlay += `${await profile.prepare(home)}\n`;
 	if (virtual) {
 		const plugin = resolve(process.env.VIRTUAL_PACKAGE || process.cwd());
-		await symlink(plugin, join(modules, "dsh-virtual-chat"));
+		await symlink(plugin, join(modules, "dsh-light-chat"));
 		overlay += await readFile(join(plugin, "cordis.patch.yml"), "utf8");
 	}
 	await writeFile(join(home, "overlay.yml"), overlay);

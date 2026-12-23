@@ -1,5 +1,5 @@
 {
-	"name": "dsh-virtual-chat",
+	"name": "dsh-light-chat",
 	"private": true,
 	"version": "0.0.0",
 	"description": "An independent virtualized conversation view for DeepSeek Harness.",
@@ -56,5 +56,5 @@
 	},
 	"packageManager": "pnpm@12.3.4",
 	"license": "MIT",
-	"repository": "github:leavers/dsh-virtual-chat"
+	"repository": "github:leavers/dsh-light-chat"
 }

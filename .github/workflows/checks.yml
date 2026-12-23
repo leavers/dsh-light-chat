@@ -34,13 +34,13 @@ jobs:
           pnpm health
           pnpm build
           pnpm pack --pack-destination "$RUNNER_TEMP"
-          tar -xzf "$RUNNER_TEMP"/dsh-virtual-chat-*.tgz -C "$RUNNER_TEMP"
+          tar -xzf "$RUNNER_TEMP"/dsh-light-chat-*.tgz -C "$RUNNER_TEMP"
           echo "VIRTUAL_PACKAGE=$RUNNER_TEMP/package" >> "$GITHUB_ENV"
       - name: Install isolated runtime and browser
         run: |
           npm install --prefix "$RUNNER_TEMP/runtime" --no-audit --no-fund @deepseek-ai/dsh@0.3.0-rc.4 react@19 react-dom@19
           echo "DSH_INSTALL_DIR=$RUNNER_TEMP/runtime/node_modules/@deepseek-ai/dsh" >> "$GITHUB_ENV"
-          echo "VIRTUAL_CHAT_REACT_MODULES=$RUNNER_TEMP/runtime/node_modules" >> "$GITHUB_ENV"
+          echo "LIGHT_CHAT_REACT_MODULES=$RUNNER_TEMP/runtime/node_modules" >> "$GITHUB_ENV"
           echo "CHROMIUM_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
           test -x "$(command -v google-chrome)"
       - run: pnpm test
