@@ -9,7 +9,8 @@ concurrency:
   group: checks-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  checks:
+  matrix:
+    name: checks (${{ matrix.dsh }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -51,3 +52,11 @@ jobs:
       - run: pnpm test:reader
       - run: pnpm test:loop
       - run: pnpm run perf:short
+  checks:
+    name: checks
+    needs: matrix
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every matrix job to succeed
+        run: test "${{ needs.matrix.result }}" = "success"
