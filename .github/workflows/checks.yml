@@ -1,0 +1,49 @@
+name: Checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26.13.1
+          package-manager-cache: false
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: false
+      - name: Install toolchain
+        run: |
+          npm install --global pnpm@12.3.4
+          uv python install 3.15
+          pnpm install --frozen-lockfile --ignore-scripts
+      - name: Check source and build the archive
+        run: |
+          pnpm check
+          pnpm health
+          pnpm build
+          pnpm pack --pack-destination "$RUNNER_TEMP"
+          tar -xzf "$RUNNER_TEMP"/dsh-light-chat-*.tgz -C "$RUNNER_TEMP"
+          echo "VIRTUAL_PACKAGE=$RUNNER_TEMP/package" >> "$GITHUB_ENV"
+      - name: Install isolated runtime and browser
+        run: |
+          npm install --prefix "$RUNNER_TEMP/runtime" --no-audit --no-fund @deepseek-ai/dsh@0.3.0-rc.4 react@19 react-dom@19
+          echo "DSH_INSTALL_DIR=$RUNNER_TEMP/runtime/node_modules/@deepseek-ai/dsh" >> "$GITHUB_ENV"
+          echo "LIGHT_CHAT_REACT_MODULES=$RUNNER_TEMP/runtime/node_modules" >> "$GITHUB_ENV"
+          echo "CHROMIUM_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          test -x "$(command -v google-chrome)"
+      - run: pnpm test
+      - run: pnpm test:reader
+      - run: pnpm test:loop
+      - run: pnpm run perf:short
