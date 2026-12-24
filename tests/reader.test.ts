@@ -45,9 +45,8 @@ test("Error recovery is opt-in, never takes over an active session", () => {
 		{ openState: "closed" },
 	])
 		assert.equal(canReturn(true, { ...idle, ...change }), false);
-	assert.ok(available("0.3.0-rc.4", true));
-	assert.ok(!available("0.3.0-rc.5", true));
-	assert.ok(!available("0.3.0-rc.4", false));
+	assert.ok(available(true));
+	assert.ok(!available(false));
 });
 test("Frequent terms navigate without allocating a result object per character", () => {
 	const hits = matches(indexRows([row]), "界");

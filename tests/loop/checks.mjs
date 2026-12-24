@@ -82,6 +82,9 @@ export function canonicalize(trace, home, origin) {
 	const result = withStableIds(trace);
 	for (const message of result.requests.flatMap((request) => request.messages)) {
 		reminder(message, home, origin);
+		if (message.role === "user" && message.source?.kind === "compact-checkpoint")
+			for (const block of message.content)
+				if (block.type === "text") block.text = block.text.replaceAll(home, "$HOME");
 		if (
 			message.role === "tool" &&
 			message.source?.kind === "tool" &&
@@ -164,14 +167,19 @@ function verifyChat(chat, events, compact) {
 	assert.ok(rows.some((node) => node.kind === "user" && node.content[0].text === "Additional input"));
 }
 
-export function verify({ requests, events, files, chat }, compact) {
+export function verify({ requests, events, files, chat, version }, compact) {
 	verifySection("events", events, () => verifyEvents(events));
 	verifySection("chat", chat, () => verifyChat(chat, events, compact));
 	compare(files, { "accepted.txt": "accepted", "seed.txt": "Known result" }, "native.files");
-	verifySection("requests", requests, () => verifyRequests(requests, compact));
+	verifySection("requests", requests, () => verifyRequests(requests, compact, version));
 }
 
-function verifyRequests(requests, compact) {
+function atLeast(version, major, minor) {
+	const [maj, min] = (version ?? "0.3.0-rc.4").split(".").map(Number);
+	return maj > major || (maj === major && min >= minor);
+}
+
+function verifyRequests(requests, compact, version) {
 	assert.equal(requests.length, compact ? 17 : 16);
 	const first = requests[0];
 	assert.equal(first.messages[0].role, "system");
@@ -201,5 +209,7 @@ function verifyRequests(requests, compact) {
 	const after = JSON.stringify(requests.at(-1).messages);
 	assert.match(after, /Summary marker/);
 	assert.match(after, /After compaction/);
-	assert.doesNotMatch(after, /Known result/);
+	// DSH 0.4 checkpoints quote recent dialogue and tool results instead of dropping them.
+	if (atLeast(version, 0, 4)) assert.match(after, /Known result/);
+	else assert.doesNotMatch(after, /Known result/);
 }

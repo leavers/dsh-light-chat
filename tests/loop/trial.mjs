@@ -37,7 +37,6 @@ async function boot(home) {
 	const cli = process.env.DSH_INSTALL_DIR;
 	assert(cli, "Set DSH_INSTALL_DIR to the DSH CLI package");
 	const { version } = JSON.parse(await readFile(join(cli, "package.json"), "utf8"));
-	assert.equal(version, "0.3.0-rc.4");
 	const address = ["--host", "127.0.0.1", "--port", "0"];
 	const child = spawn(
 		process.execPath,
@@ -72,10 +71,10 @@ async function boot(home) {
 			clearTimeout(timer);
 		}
 	}
-	return { ready, stop };
+	return { ready, stop, version };
 }
 
-async function drive({ home, virtual, url, scenario, chat }) {
+async function drive({ home, virtual, url, scenario, chat, version }) {
 	const browser = await chromium.launch({
 		executablePath: process.env.CHROMIUM_PATH,
 		env: { HOME: home, PATH: process.env.PATH },
@@ -93,7 +92,7 @@ async function drive({ home, virtual, url, scenario, chat }) {
 			new URL(route.request().url()).origin === new URL(url).origin ? route.continue() : route.abort(),
 		);
 		await page.goto(url);
-		assert.equal(await page.evaluate(() => window.__DSH_BOOT__?.release?.version), "0.3.0-rc.4");
+		assert.equal(await page.evaluate(() => window.__DSH_BOOT__?.release?.version), version);
 		try {
 			await scenario({ home, page, virtual, compact, chat });
 		} catch (error) {
@@ -114,7 +113,7 @@ export async function trial(virtual, scenario, { leaf = false } = {}) {
 		host = await boot(home);
 		const url = (await host.ready()) + (leaf ? "#slot-test-auto" : "");
 		const chat = [];
-		await drive({ home, virtual, url, scenario, chat });
+		await drive({ home, virtual, url, scenario, chat, version: host.version });
 		await writeFile(join(home, "done"), "");
 		const end = Date.now() + 3000;
 		while (!existsSync(join(home, "events")) && Date.now() < end) await delay(50);
@@ -126,7 +125,10 @@ export async function trial(virtual, scenario, { leaf = false } = {}) {
 		const files = {};
 		const dir = join(home, "main");
 		for (const path of await readdir(dir)) files[path] = await readFile(join(dir, path), "utf8");
-		return canonicalize({ requests, events, files, chat }, home, new URL(url).origin);
+		return {
+			...canonicalize({ requests, events, files, chat }, home, new URL(url).origin),
+			version: host.version,
+		};
 	} finally {
 		await host?.stop();
 		assert.equal(await realpath(home), home);

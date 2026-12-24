@@ -2,7 +2,7 @@
 
 Read long [DeepSeek Harness](https://github.com/deepseek-ai/DeepSeek-Harness) conversations in a separate **Light Chat** tab. The reader mounts a window of turns and a window of rows inside each turn, so a single turn with hundreds of tool calls can stay small on screen. DSH keeps its own composer, submission controls, approvals and questions.
 
-This build targets **DSH Web 0.3.0-rc.4**. The client checks the runtime version before registering its view. Keep using Chat on other versions until their conversation interfaces have been tested.
+This build supports **DSH Web 0.3.0-rc.4, 0.3.0-rc.5 and 0.4.0-alpha.1**. DSH gates the plugin with `engines.dsh`, and the client checks the runtime capabilities it relies on before registering its view.
 
 ## Try it
 
@@ -42,7 +42,7 @@ pnpm check
 pnpm health
 pnpm build
 runtime=$(mktemp -d)
-npm install --prefix "$runtime" --no-audit --no-fund @deepseek-ai/dsh@0.3.0-rc.4 react@19 react-dom@19
+npm install --prefix "$runtime" --no-audit --no-fund @deepseek-ai/dsh@0.4.0-alpha.1 react@19 react-dom@19
 export DSH_INSTALL_DIR="$runtime/node_modules/@deepseek-ai/dsh"
 export LIGHT_CHAT_REACT_MODULES="$runtime/node_modules"
 export CHROMIUM_PATH="$(command -v chromium || command -v google-chrome)"

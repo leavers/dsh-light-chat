@@ -78,10 +78,8 @@ function createBoundary(React: Api) {
 }
 /** Bind a separate reader to the session's existing projection. */
 function register(ctx: Context, React: Api) {
-	const boot = (window as Window & { __DSH_BOOT__?: { release?: { version?: string } } }).__DSH_BOOT__;
 	if (
 		!available(
-			boot?.release?.version ?? "",
 			[
 				ctx.uiConversation?.binding,
 				ctx.sessions?.binding,

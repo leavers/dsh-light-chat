@@ -1,12 +1,12 @@
 {
 	"name": "dsh-light-chat",
 	"private": true,
-	"version": "0.0.0",
+	"version": "0.0.1",
 	"description": "An independent virtualized conversation view for DeepSeek Harness.",
 	"type": "module",
 	"engines": {
 		"node": "^24.22.3 || >=26.13.1",
-		"dsh": "0.3.0-rc.4"
+		"dsh": "^0.3.0-rc.4 || ^0.4.0-alpha.1"
 	},
 	"exports": {
 		"./client": "./dist/client.js",
