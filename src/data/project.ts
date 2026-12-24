@@ -20,7 +20,7 @@ type ChatNode = {
 	};
 };
 
-/** Minimal rc.4 Chat snapshot. The keyed store stays live across publications. */
+/** The Chat snapshot consumed by the reader. The keyed store stays live across publications. */
 export type Chat = {
 	readonly order: readonly string[];
 	readonly nodes: { get(key: string): ChatNode | undefined };

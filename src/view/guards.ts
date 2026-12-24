@@ -1,8 +1,4 @@
 import type { Chat } from "../data/project.ts";
-/** DSH enforces engines.dsh at activation. Also reject incompatible client capabilities. */
-export function available(version: string, capabilities: boolean) {
-	return version === "0.3.0-rc.4" && capabilities;
-}
 /** Only an open, quiescent session can leave the reader automatically. */
 export type Activity = {
 	running: boolean;
@@ -45,7 +41,7 @@ export type Protection = {
 			openTurn: { getSnapshot(): number | undefined };
 			target(name: "chat"): {
 				getSnapshot():
-					| (Chat & { legacy: { runningCalls: readonly unknown[]; partial: unknown } })
+					| (Chat & { legacy?: { runningCalls: readonly unknown[]; partial: unknown } })
 					| undefined;
 			};
 		};
@@ -87,8 +83,7 @@ export function safeToLeave(ctx: Protection, id: string, root: HTMLElement | nul
 			conversation.openTurn.getSnapshot() === undefined &&
 			Array.isArray(chat?.order) &&
 			typeof chat?.nodes?.get === "function" &&
-			chat.legacy.partial === null &&
-			empty(chat.legacy.runningCalls)
+			(chat?.legacy === undefined || (chat.legacy.partial === null && empty(chat.legacy.runningCalls)))
 		);
 	} catch {
 		return false;

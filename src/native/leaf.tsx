@@ -1,4 +1,5 @@
 import type { ComponentType } from "react";
+import type { SlotEntry } from "../compat.ts";
 import { bottomGap } from "../history/dom.ts";
 import type { Settings } from "../options/preferences.ts";
 import { canSleep, hasWideTable, isLeafSettled } from "./leaf-policy.ts";
@@ -12,16 +13,10 @@ import {
 } from "./leaf-visibility.ts";
 import { notifySlots } from "./notify.ts";
 
-/** One winning slot entry whose renderer can be wrapped in place. */
-type Entry = {
-	options?: { id?: string; key?: string; priority?: number };
-	component?: ComponentType<Record<string, unknown>> | null;
-};
-
 /** Host slots needed to keep wrappers attached to the current winning entries. */
 type Host = {
 	slots: {
-		entriesOfSlot(name: string): readonly Entry[];
+		entriesOfSlot(name: string): readonly SlotEntry[];
 		subscribe(name: string, notify: () => void): () => void;
 		register<P>(options: Record<string, unknown>, view: ComponentType<P>): () => void;
 	};
@@ -38,7 +33,7 @@ export type LeafStats = Record<string, { mounts: number; unmounts: number }>;
 
 /** One installed wrapper and the mutable renderer it replaced. */
 type Installed = {
-	entry: Entry;
+	entry: SlotEntry;
 	original: ComponentType<Record<string, unknown>>;
 	wrapper: ComponentType<Record<string, unknown>>;
 	key: string;
@@ -214,8 +209,8 @@ function createSeat(spec: SeatSpec, Component: ComponentType<Record<string, unkn
 }
 
 /** Find all current toolviews and the assistant step that may be wrapped. */
-function collectWanted(slots: Host["slots"]): Map<Entry, { name: string; kind: "tool" | "node" }> {
-	const wanted = new Map<Entry, { name: string; kind: "tool" | "node" }>();
+function collectWanted(slots: Host["slots"]): Map<SlotEntry, { name: string; kind: "tool" | "node" }> {
+	const wanted = new Map<SlotEntry, { name: string; kind: "tool" | "node" }>();
 	for (const entry of slots.entriesOfSlot(TOOL_SLOT)) wanted.set(entry, { name: TOOL_SLOT, kind: "tool" });
 	for (const entry of slots.entriesOfSlot(NODE_SLOT)) {
 		if (entry.options?.key === ASSISTANT_KEY) wanted.set(entry, { name: NODE_SLOT, kind: "node" });
@@ -225,8 +220,8 @@ function collectWanted(slots: Host["slots"]): Map<Entry, { name: string; kind: "
 
 /** Restore wrappers whose winner was removed or replaced by another plugin. */
 function removeStale(
-	installed: Map<Entry, Installed>,
-	wanted: Map<Entry, { name: string; kind: "tool" | "node" }>,
+	installed: Map<SlotEntry, Installed>,
+	wanted: Map<SlotEntry, { name: string; kind: "tool" | "node" }>,
 	slots: Host["slots"],
 ): void {
 	for (const [entry, target] of installed) {
@@ -239,8 +234,8 @@ function removeStale(
 
 /** Wrap each newly visible winner while preserving its original entry contract. */
 function addMissing(
-	installed: Map<Entry, Installed>,
-	wanted: Map<Entry, { name: string; kind: "tool" | "node" }>,
+	installed: Map<SlotEntry, Installed>,
+	wanted: Map<SlotEntry, { name: string; kind: "tool" | "node" }>,
 	spec: Pick<SeatSpec, "React" | "stats">,
 	slots: Host["slots"],
 ): void {
@@ -264,7 +259,7 @@ export function installNativeLeaves(
 	options: Options,
 	stats: LeafStats = {},
 ): () => void {
-	const installed = new Map<Entry, Installed>();
+	const installed = new Map<SlotEntry, Installed>();
 	let updating = false;
 	const restoreAll = () => {
 		updating = true;

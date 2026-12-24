@@ -63,10 +63,9 @@ function host() {
 	};
 }
 
-function load(h: ReturnType<typeof host>, version = "0.3.0-rc.4") {
+function load(h: ReturnType<typeof host>) {
 	const React = { Component: class {}, memo: (fn: unknown) => fn, useSyncExternalStore() {} };
 	const window = {
-		__DSH_BOOT__: { release: { version } },
 		__ModuleLoader__: {
 			load({ factory }: { factory: (require: () => unknown) => { apply(ctx: unknown): void } }) {
 				factory(() => React).apply(h.ctx);
@@ -109,10 +108,7 @@ test("a failed slot registration releases every capability listener", () => {
 	for (const set of h.listeners.values()) assert.equal(set.size, 0);
 });
 
-test("wrong version, replacement occupants and incomplete builders leave no tab", () => {
-	const h = host();
-	load(h, "0.3.0-rc.5");
-	assert.equal(h.views.size, 0);
+test("replacement occupants and incomplete builders leave no tab", () => {
 	for (const [key, value] of [
 		["conversation.view", { options: { id: "chat" }, module: "other" }],
 		["conversation.composer.bar", { options: {}, module: "other" }],
@@ -152,7 +148,6 @@ async function browserFixture(modules: string) {
  h.ctx.uiConversation.binding=()=>({target:()=>target,openTurn:source(()=>openTurn)});
  h.ctx.uiSession={pendingInteractions:source(()=>pending)};
  h.ctx.conversation={input:{for:ctx=>{if(ctx!==scope)throw Error('wrong session');return {state:source(()=>state)};}}};
- window.__DSH_BOOT__={release:{version:'0.3.0-rc.4'}};
  window.__ModuleLoader__={load:({factory})=>factory(()=>React).apply(h.ctx)};
  const root=createRoot(document.querySelector('main'));
  let clicks=0;
@@ -164,6 +159,7 @@ async function browserFixture(modules: string) {
   openTurn=options.openTurn;
   state=options.unknown?undefined:{...input,...options.input};
   snapshot=options.loading?undefined:{...chat,...options.chat};
+  if(options.noLegacy&&snapshot)delete snapshot.legacy;
   session=idle;
   const View=[...h.views][0];
   const render=()=>flushSync(()=>root.render(React.createElement(View,{sessionId:'here',key,useInput:sel=>sel(state)})));
@@ -227,5 +223,6 @@ test(
 			assert.match(result.alert, /manual/i);
 		}
 		assert.equal((await run({})).automatic, 1);
+		assert.equal((await run({ noLegacy: true })).automatic, 1);
 	},
 );

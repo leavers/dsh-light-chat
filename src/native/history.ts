@@ -1,16 +1,10 @@
 import type { ComponentType } from "react";
-import { follow, type Registry } from "../compat.ts";
+import { follow, type Registry, type SlotEntry } from "../compat.ts";
 import { createHistoryController } from "../history/controller.ts";
 import { notifySlots } from "./notify.ts";
 
 const view = "conversation.view";
 const chatModule = "@deepseek-ai/dsh-client-ui-chat";
-/** One view entry as exposed by the pinned DSH slot registry. */
-type Entry = {
-	module?: string;
-	options?: { id?: string };
-	component?: ComponentType<Record<string, unknown>>;
-};
 /** Preferences needed to decide whether the native Chat view uses history windows. */
 type Options = { useOptions(): readonly [{ historyWindow: boolean }, unknown] };
 /** Host capabilities used by this small view-layer enhancement. */
@@ -18,7 +12,7 @@ type Host = Registry & {
 	sessions: { binding(id: string): { session: unknown } | undefined };
 	slots: {
 		inject(name: string, fn: () => () => void): void;
-		entriesOfSlot(key: string): readonly Entry[];
+		entriesOfSlot(key: string): readonly SlotEntry[];
 		subscribe(key: string, notify: () => void): () => void;
 		register(options: { name: string; key: string; priority: number }, view: () => null): () => void;
 	};
@@ -45,7 +39,7 @@ export function installNativeHistory(ctx: Host, React: typeof import("react"), o
 	/** The controller must follow a Session instance replaced by the manager. */
 	type ManagedSession = Parameters<typeof createHistoryController>[0];
 	/** Entry known to have a renderer that can be wrapped. */
-	type ActiveEntry = Entry & { component: ComponentType<Record<string, unknown>> };
+	type ActiveEntry = SlotEntry & { component: ComponentType<Record<string, unknown>> };
 	/** Wrapper state preserved so disposal restores the exact original renderer. */
 	type Installed = {
 		entry: ActiveEntry;
@@ -66,7 +60,7 @@ export function installNativeHistory(ctx: Host, React: typeof import("react"), o
 			}
 			/** Attach the history host around the winning official Chat view. */
 			function wrap() {
-				const entries = ctx.slots.entriesOfSlot(view) as readonly Entry[];
+				const entries = ctx.slots.entriesOfSlot(view);
 				const entry = entries.find((item) => item.module === chatModule && item.options?.id === "chat");
 				const original = entry?.component;
 				if (!entry || !original) return;
