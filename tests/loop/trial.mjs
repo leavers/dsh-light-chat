@@ -1,77 +1,62 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
+import {
+	absolute,
+	environment,
+	mount,
+	prepareHome,
+	spawnWeb,
+	until,
+	urlIn,
+	writeOverlay,
+} from "../support/host.mjs";
 import { canonicalize } from "./checks.mjs";
 
 const profile = process.env.VIRTUAL_PROFILE ? await import(process.env.VIRTUAL_PROFILE) : null;
 export const compact = profile?.compact !== false;
 
-async function prepare(home, virtual, leaf) {
-	const modules = join(home, "node_modules");
-	await mkdir(modules);
-	await mkdir(join(home, "main"));
+async function prepare(home, virtual) {
+	prepareHome(home);
 	await writeFile(join(home, "main", "seed.txt"), "Known result");
-	await symlink(new URL("./fixture", import.meta.url), join(modules, "local-loop"));
-	let overlay = "- insert:\n    - id: local-loop\n      name: local-loop\n";
-	if (profile) overlay += `${await profile.prepare(home)}\n`;
-	if (leaf) {
-		const fixture = new URL("../native/fixture/", import.meta.url);
-		await symlink(fixture, join(modules, "light-chat-slot-test"));
-		overlay += await readFile(new URL("cordis.patch.yml", fixture), "utf8");
-	}
+	mount(home, fileURLToPath(new URL("./fixture", import.meta.url)));
+	const patches = ["- insert:\n    - id: local-loop\n      name: local-loop\n"];
+	if (profile) patches.push(await profile.prepare(home));
 	if (virtual) {
 		const plugin = resolve(process.env.VIRTUAL_PACKAGE || process.cwd());
-		await symlink(plugin, join(modules, "dsh-light-chat"));
-		overlay += await readFile(join(plugin, "cordis.patch.yml"), "utf8");
+		mount(home, plugin);
+		patches.push(await readFile(join(plugin, "cordis.patch.yml"), "utf8"));
 	}
-	await writeFile(join(home, "overlay.yml"), overlay);
+	writeOverlay(home, patches);
 }
 
-async function boot(home) {
-	const cli = process.env.DSH_INSTALL_DIR;
-	assert(cli, "Set DSH_INSTALL_DIR to the DSH CLI package");
-	const { version } = JSON.parse(await readFile(join(cli, "package.json"), "utf8"));
-	const address = ["--host", "127.0.0.1", "--port", "0"];
-	const child = spawn(
-		process.execPath,
-		[join(cli, "lib/bin.js"), "web", "--patch", join(home, "overlay.yml"), ...address, "--no-open"],
-		{
-			cwd: home,
-			env: { HOME: home, PATH: process.env.PATH, DSH_HOME: join(home, ".dsh") },
-			stdio: ["ignore", "pipe", "pipe"],
-		},
-	);
-	const closed = once(child, "close");
-	let log = "";
-	for (const stream of [child.stdout, child.stderr])
-		stream.on("data", (chunk) => {
-			log += chunk;
-		});
+async function boot(trial) {
+	const install = absolute(process.env.DSH_INSTALL_DIR, "DSH_INSTALL_DIR");
+	const { version } = JSON.parse(await readFile(join(install, "package.json"), "utf8"));
+	spawnWeb(trial, install, environment(trial.home, { DSH_HOME: join(trial.home, ".dsh") }), (chunk) => {
+		trial.log = (trial.log + chunk).slice(-8192);
+	});
 	async function ready() {
-		const end = Date.now() + 25000;
-		while (child.exitCode === null && Date.now() < end && !log.includes("LOOP FAILED")) {
-			const url = log.match(/http:\/\/127\.0\.0\.1:\d+\/\?token=\S+/)?.[0];
-			if (url && log.includes("LOOP READY")) return url;
-			await delay(50);
-		}
-		throw new Error(log.replace(/\?token=\S+/g, "").slice(-2000));
-	}
-	async function stop() {
-		child.kill("SIGTERM");
-		const timer = setTimeout(() => child.kill("SIGKILL"), 4000);
 		try {
-			await closed;
-		} finally {
-			clearTimeout(timer);
+			return await until(
+				trial,
+				function loopReady() {
+					if (trial.log.includes("LOOP FAILED")) throw Error("Loop fixture failed");
+					const url = urlIn(trial.log);
+					return url && trial.log.includes("LOOP READY") ? url : undefined;
+				},
+				25000,
+			);
+		} catch {
+			throw new Error(trial.log.replace(/\?token=\S+/g, "").slice(-2000));
 		}
 	}
-	return { ready, stop, version };
+	return { ready, version };
 }
 
 async function drive({ home, virtual, url, scenario, chat, version }) {
@@ -105,13 +90,15 @@ async function drive({ home, virtual, url, scenario, chat, version }) {
 	}
 }
 
-export async function trial(virtual, scenario, { leaf = false } = {}) {
+export async function trial(virtual, scenario) {
 	const home = await mkdtemp(join(await realpath(tmpdir()), "dsh-loop-"));
-	let host;
+	const context = { home, log: "", controller: new AbortController(), cleanups: [] };
+	let result;
+	let failure;
 	try {
-		await prepare(home, virtual, leaf);
-		host = await boot(home);
-		const url = (await host.ready()) + (leaf ? "#slot-test-auto" : "");
+		await prepare(home, virtual);
+		const host = await boot(context);
+		const url = await host.ready();
 		const chat = [];
 		await drive({ home, virtual, url, scenario, chat, version: host.version });
 		await writeFile(join(home, "done"), "");
@@ -125,13 +112,17 @@ export async function trial(virtual, scenario, { leaf = false } = {}) {
 		const files = {};
 		const dir = join(home, "main");
 		for (const path of await readdir(dir)) files[path] = await readFile(join(dir, path), "utf8");
-		return {
+		result = {
 			...canonicalize({ requests, events, files, chat }, home, new URL(url).origin),
 			version: host.version,
 		};
-	} finally {
-		await host?.stop();
-		assert.equal(await realpath(home), home);
-		await rm(home, { recursive: true });
+	} catch (error) {
+		failure = error;
 	}
+	const results = await Promise.allSettled(context.cleanups.splice(0).map((cleanup) => cleanup()));
+	assert.equal(await realpath(home), home);
+	await rm(home, { recursive: true });
+	if (failure) throw failure;
+	for (const cleanup of results) if (cleanup.status === "rejected") throw cleanup.reason;
+	return result;
 }

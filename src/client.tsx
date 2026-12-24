@@ -1,9 +1,9 @@
 import type { ComponentType, ReactNode } from "react";
-import { follow, type Registry, view } from "./compat.ts";
+import { follow, type Registry, type SlotEntry, view } from "./compat.ts";
 import { installNativeHistory } from "./native/history.ts";
 import { installNativeLeaves } from "./native/leaf.tsx";
 import { createOptions } from "./options/index.ts";
-import { available, type Protection, safeToLeave } from "./view/guards.ts";
+import { type Protection, safeToLeave } from "./view/guards.ts";
 import { createReader, type ReaderHost } from "./view/reader.tsx";
 import { style } from "./view/style.ts";
 
@@ -21,16 +21,12 @@ type Context = ReaderHost &
 		slots: {
 			inject(name: string, fn: () => () => void): void;
 			register<P>(options: unknown, View: ComponentType<P>): () => void;
-			entriesOfSlot(key: string): readonly {
-				module?: string;
-				options?: { id?: string; key?: string; priority?: number };
-				component?: ComponentType<Record<string, unknown>>;
-			}[];
+			entriesOfSlot(key: string): readonly SlotEntry[];
 			subscribe(key: string, notify: () => void): () => void;
 		};
 		effect(fn: () => () => void): void;
 	};
-/** rc.4 pins Chat first. Do not change any sibling conversation or send a command. */
+/** Keep the official Chat tab first. Do not change any sibling conversation or send a command. */
 function original(root: HTMLElement | null) {
 	const tab = root
 		?.closest("[data-phase=active]")
@@ -79,19 +75,17 @@ function createBoundary(React: Api) {
 /** Bind a separate reader to the session's existing projection. */
 function register(ctx: Context, React: Api) {
 	if (
-		!available(
-			[
-				ctx.uiConversation?.binding,
-				ctx.sessions?.binding,
-				React.useSyncExternalStore,
-				ctx.slots?.inject,
-				ctx.slots?.register,
-				ctx.slots?.subscribe,
-				ctx.slots?.entriesOfSlot,
-				ctx.uiConversation?.views?.entries,
-				ctx.uiConversation?.views?.subscribe,
-			].every((x) => typeof x === "function"),
-		)
+		![
+			ctx.uiConversation?.binding,
+			ctx.sessions?.binding,
+			React.useSyncExternalStore,
+			ctx.slots?.inject,
+			ctx.slots?.register,
+			ctx.slots?.subscribe,
+			ctx.slots?.entriesOfSlot,
+			ctx.uiConversation?.views?.entries,
+			ctx.uiConversation?.views?.subscribe,
+		].every((x) => typeof x === "function")
 	)
 		return;
 	ctx.effect(() => ctx.locale.register(id, { en: { label: "Light Chat" }, zh: { label: "轻量" } }));

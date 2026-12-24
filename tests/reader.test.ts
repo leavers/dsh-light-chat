@@ -31,7 +31,7 @@ test("Ambiguous labels keep both bodies without guessing a jump", () => {
 	assert.equal(matches(index, "other").length, 0);
 });
 
-import { available, canReturn } from "../src/view/guards.ts";
+import { canReturn } from "../src/view/guards.ts";
 
 test("Error recovery is opt-in, never takes over an active session", () => {
 	const idle = { running: false, openState: "open", pendingSubmissions: [], awaitingFirstTurn: false };
@@ -45,8 +45,6 @@ test("Error recovery is opt-in, never takes over an active session", () => {
 		{ openState: "closed" },
 	])
 		assert.equal(canReturn(true, { ...idle, ...change }), false);
-	assert.ok(available(true));
-	assert.ok(!available(false));
 });
 test("Frequent terms navigate without allocating a result object per character", () => {
 	const hits = matches(indexRows([row]), "界");

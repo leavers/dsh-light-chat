@@ -66,7 +66,6 @@ function host() {
 function load(h: ReturnType<typeof host>) {
 	const React = { Component: class {}, memo: (fn: unknown) => fn, useSyncExternalStore() {} };
 	const window = {
-		__DSH_BOOT__: { release: { version: "0.3.0-rc.4" } },
 		__ModuleLoader__: {
 			load({ factory }: { factory: (require: () => unknown) => { apply(ctx: unknown): void } }) {
 				factory(() => React).apply(h.ctx);
@@ -149,7 +148,6 @@ async function browserFixture(modules: string) {
  h.ctx.uiConversation.binding=()=>({target:()=>target,openTurn:source(()=>openTurn)});
  h.ctx.uiSession={pendingInteractions:source(()=>pending)};
  h.ctx.conversation={input:{for:ctx=>{if(ctx!==scope)throw Error('wrong session');return {state:source(()=>state)};}}};
- window.__DSH_BOOT__={release:{version:'0.3.0-rc.4'}};
  window.__ModuleLoader__={load:({factory})=>factory(()=>React).apply(h.ctx)};
  const root=createRoot(document.querySelector('main'));
  let clicks=0;

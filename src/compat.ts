@@ -1,11 +1,17 @@
+import type { ComponentType } from "react";
+
 export const view = "conversation.view";
 const composer = "conversation.composer.bar";
-/** Read winning slot entries, excluding shadowed or failed occupants. */
-type Entry = { module?: string; options: { id?: string } };
+/** One winning slot entry, excluding shadowed or failed occupants. */
+export type SlotEntry = {
+	module?: string;
+	options?: { id?: string; key?: string; priority?: number };
+	component?: ComponentType<Record<string, unknown>> | null;
+};
 /** Watch declarations independently of any Session's first Chat publication. */
 export type Registry = {
 	slots: {
-		entriesOfSlot(key: string): readonly Entry[];
+		entriesOfSlot(key: string): readonly SlotEntry[];
 		subscribe(key: string, notify: () => void): () => void;
 	};
 	uiConversation: {
@@ -20,7 +26,7 @@ function ready({ slots, uiConversation }: Registry) {
 	return (
 		slots
 			.entriesOfSlot(view)
-			.some((entry) => entry.options.id === "chat" && entry.module === "@deepseek-ai/dsh-client-ui-chat") &&
+			.some((entry) => entry.options?.id === "chat" && entry.module === "@deepseek-ai/dsh-client-ui-chat") &&
 		slots.entriesOfSlot(composer)[0]?.module === "@deepseek-ai/dsh-client-ui-conversation" &&
 		uiConversation.views
 			.entries()

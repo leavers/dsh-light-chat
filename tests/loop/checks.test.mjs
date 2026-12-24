@@ -92,7 +92,7 @@ test("Removing the middle Chat row reports the first shift and two sanitized sam
 test("Broken baseline retains the first missing event and the next actual event before A/B starts", () => {
 	const data = { callId: "choose", name: "ask_user_question", arguments: "private arguments" };
 	assert.throws(
-		() => verify({ events: [{ type: "tool/call", data }] }),
+		() => verify({ events: [{ type: "tool/call", data }], version: "0.4.0-alpha.1" }),
 		(error) => {
 			assert.match(error.message, /native.events.0.*read-one.*choose/);
 			assert.doesNotMatch(error.message, /private arguments/);
@@ -103,7 +103,7 @@ test("Broken baseline retains the first missing event and the next actual event 
 
 test("An incomplete native baseline emits a safe sample even when verification cannot read it", () => {
 	assert.throws(
-		() => verify({ events: [{ data: { text: "private body" } }] }),
+		() => verify({ events: [{ data: { text: "private body" } }], version: "0.4.0-alpha.1" }),
 		(error) => {
 			assert.match(error.message, /native.events.*digest/);
 			assert.doesNotMatch(error.message, /private body/);

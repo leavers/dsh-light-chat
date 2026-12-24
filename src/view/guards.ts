@@ -1,8 +1,4 @@
 import type { Chat } from "../data/project.ts";
-/** DSH enforces engines.dsh at activation. The client only checks the capabilities it uses. */
-export function available(capabilities: boolean) {
-	return capabilities;
-}
 /** Only an open, quiescent session can leave the reader automatically. */
 export type Activity = {
 	running: boolean;

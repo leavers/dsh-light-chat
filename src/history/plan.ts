@@ -12,9 +12,9 @@ export type WindowSlice = {
 /** One event record in the client Session's contiguous event window. */
 export type HistoryRecord = { type: "event"; event: { seq: number; type: string; data: unknown } };
 /**
- * One page returned by the host session-history transport. The wire page in
- * DSH 0.3.0-rc.4 only carries records/hasMore; the optional metadata fields
- * are forwarded when a transport supplies them, leaving native seeding intact.
+ * One page returned by the host session-history transport. The wire page
+ * carries records/hasMore; the optional metadata fields are forwarded when a
+ * transport supplies them, leaving native seeding intact.
  */
 export type Page = {
 	records: readonly HistoryRecord[];
@@ -76,12 +76,6 @@ export function planWindow(
 /** Trim a fetched tail page to the planned lower bound, preserving page order. */
 export function trimRecords(records: readonly HistoryRecord[], fromSeq: number): HistoryRecord[] {
 	return records.filter((record) => record.event.seq >= fromSeq);
-}
-
-/** Whether a fetched page actually reached the target turn start. */
-export function reachesTarget(page: Page, targetSeq: number): boolean {
-	const first = page.records[0];
-	return first !== undefined && first.event.seq <= targetSeq;
 }
 
 /** A wider replacement must still cover the visible range and its target turn. */

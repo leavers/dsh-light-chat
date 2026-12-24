@@ -168,6 +168,7 @@ function verifyChat(chat, events, compact) {
 }
 
 export function verify({ requests, events, files, chat, version }, compact) {
+	assert.equal(typeof version, "string", "verify requires the DSH version from the trace");
 	verifySection("events", events, () => verifyEvents(events));
 	verifySection("chat", chat, () => verifyChat(chat, events, compact));
 	compare(files, { "accepted.txt": "accepted", "seed.txt": "Known result" }, "native.files");
@@ -175,7 +176,7 @@ export function verify({ requests, events, files, chat, version }, compact) {
 }
 
 function atLeast(version, major, minor) {
-	const [maj, min] = (version ?? "0.3.0-rc.4").split(".").map(Number);
+	const [maj, min] = version.split(".").map(Number);
 	return maj > major || (maj === major && min >= minor);
 }
 
