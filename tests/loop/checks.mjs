@@ -78,13 +78,17 @@ function withStableIds(trace) {
 	return result;
 }
 
+function normalizeCheckpoint(message, home) {
+	if (message.role !== "user" || message.source?.kind !== "compact-checkpoint") return;
+	for (const block of message.content)
+		if (block.type === "text") block.text = block.text.replaceAll(home, "$HOME");
+}
+
 export function canonicalize(trace, home, origin) {
 	const result = withStableIds(trace);
 	for (const message of result.requests.flatMap((request) => request.messages)) {
 		reminder(message, home, origin);
-		if (message.role === "user" && message.source?.kind === "compact-checkpoint")
-			for (const block of message.content)
-				if (block.type === "text") block.text = block.text.replaceAll(home, "$HOME");
+		normalizeCheckpoint(message, home);
 		if (
 			message.role === "tool" &&
 			message.source?.kind === "tool" &&
