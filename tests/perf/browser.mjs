@@ -34,11 +34,14 @@ export async function chrome(trial, url) {
 	return {
 		version: browser.version(),
 		eval: (js) => page.evaluate(js),
+		screenshot: () => page.screenshot(),
+		resize: (width) => page.setViewportSize({ width, height: 780 }),
 		async clearDraft() {
 			await page.keyboard.press("Control+a");
 			await page.keyboard.press("Backspace");
 		},
 		async resources() {
+			await cdp.send("HeapProfiler.collectGarbage");
 			const { usedSize: heapBytes } = await cdp.send("Runtime.getHeapUsage");
 			const { jsEventListeners: listeners } = await cdp.send("Memory.getDOMCounters");
 			return { heapBytes, listeners };

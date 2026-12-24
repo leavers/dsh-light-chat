@@ -159,7 +159,7 @@ async function locate(reader, text) {
 	}, text);
 }
 
-export async function scenario({ page, virtual, home, compact, chat }) {
+export async function scenario({ page, virtual, home, compact, chat, onOpen }) {
 	async function record(target) {
 		const rows = await page.evaluate((target) => window.loopCheckpoint(target), {
 			status: "settled",
@@ -168,6 +168,7 @@ export async function scenario({ page, virtual, home, compact, chat }) {
 		chat.push({ target, rows });
 	}
 	const session = await openSession(page);
+	await onOpen?.(page);
 	await record({ text: "Fixture ready" });
 	const editor = page.locator("[data-composer-input][contenteditable=true]:visible");
 	const send = async (s) => {
@@ -202,6 +203,7 @@ export async function scenario({ page, virtual, home, compact, chat }) {
 	await record({ text: "Waiting for stop", status: "running" });
 	await page.reload();
 	await session.click();
+	await onOpen?.(page);
 	if (virtual) await selectLightChat(page);
 	await see("Waiting for stop");
 	await record({ text: "Waiting for stop", status: "running" });

@@ -12,7 +12,7 @@ import { canonicalize } from "./checks.mjs";
 const profile = process.env.VIRTUAL_PROFILE ? await import(process.env.VIRTUAL_PROFILE) : null;
 export const compact = profile?.compact !== false;
 
-async function prepare(home, virtual) {
+async function prepare(home, virtual, leaf) {
 	const modules = join(home, "node_modules");
 	await mkdir(modules);
 	await mkdir(join(home, "main"));
@@ -20,6 +20,11 @@ async function prepare(home, virtual) {
 	await symlink(new URL("./fixture", import.meta.url), join(modules, "local-loop"));
 	let overlay = "- insert:\n    - id: local-loop\n      name: local-loop\n";
 	if (profile) overlay += `${await profile.prepare(home)}\n`;
+	if (leaf) {
+		const fixture = new URL("../native/fixture/", import.meta.url);
+		await symlink(fixture, join(modules, "light-chat-slot-test"));
+		overlay += await readFile(new URL("cordis.patch.yml", fixture), "utf8");
+	}
 	if (virtual) {
 		const plugin = resolve(process.env.VIRTUAL_PACKAGE || process.cwd());
 		await symlink(plugin, join(modules, "dsh-light-chat"));
@@ -101,13 +106,13 @@ async function drive({ home, virtual, url, scenario, chat }) {
 	}
 }
 
-export async function trial(virtual, scenario) {
+export async function trial(virtual, scenario, { leaf = false } = {}) {
 	const home = await mkdtemp(join(await realpath(tmpdir()), "dsh-loop-"));
 	let host;
 	try {
-		await prepare(home, virtual);
+		await prepare(home, virtual, leaf);
 		host = await boot(home);
-		const url = await host.ready();
+		const url = (await host.ready()) + (leaf ? "#slot-test-auto" : "");
 		const chat = [];
 		await drive({ home, virtual, url, scenario, chat });
 		await writeFile(join(home, "done"), "");

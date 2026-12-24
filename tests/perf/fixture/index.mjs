@@ -11,17 +11,25 @@ export function apply(ctx) {
 const text = (value) => ({ type: "text", text: value });
 
 // One model message, two calls, two results. Nothing is executed.
-function stepEvents(session, st, n, { output, markdown }) {
+function stepEvents(session, st, n, { output, markdown, dense, mix }) {
 	session.append("step/start", st);
-	const content = [0, 1].map((i) => ({
-		type: "tool-call",
-		name: "bash",
-		id: `c${n}-${i}`,
-		arguments: JSON.stringify({ description: `Check sample ${n} file ${i}`, command: "true" }),
-	}));
+	const names = ["read", "edit", "grep", "bash"];
+	const content = [0, 1].map((i) => {
+		const name = mix ? names[(n + i) % names.length] : "bash";
+		const args =
+			name === "read"
+				? { file_path: `sample-${n}.txt` }
+				: name === "edit"
+					? { file_path: `sample-${n}.txt`, old_string: "old", new_string: `new-${n}` }
+					: name === "grep"
+						? { pattern: "sample", path: "main" }
+						: { description: `Check sample ${n} file ${i}`, command: "true" };
+		return { type: "tool-call", name, id: `c${n}-${i}`, arguments: JSON.stringify(args) };
+	});
 	const calls = [...content];
-	if (n === 77 && markdown) content.unshift(text(markdown));
-	else if (n % 7 === 0)
+	if (mix) content.unshift({ type: "reasoning", text: `Reasoning sample ${n}: verify the sample output.` });
+	if ((n === 77 || (mix && n === 2)) && markdown) content.unshift(text(markdown));
+	else if (n % 7 === 0 && !dense)
 		content.unshift(text(`Progress ${n} checking sample files and comparing the results.`));
 	const message = {
 		id: `a${n}`,
@@ -45,7 +53,7 @@ function stepEvents(session, st, n, { output, markdown }) {
 	session.append("step/end", st);
 }
 
-function history(session, { lines, markdown }) {
+function history(session, { lines, markdown, dense, mix }) {
 	const output = "sample result abcdefghijklmnopqrstuvwxyz 12345678\n".repeat(lines);
 	let turn = 0,
 		step = 0,
@@ -70,7 +78,7 @@ function history(session, { lines, markdown }) {
 			session.append("turn/end", { turn, reason: { kind: "stop" } });
 		},
 		run() {
-			stepEvents(session, { turn, step: ++step }, ++n, { output, markdown });
+			stepEvents(session, { turn, step: ++step }, ++n, { output, markdown, dense, mix });
 			return n;
 		},
 	};
@@ -104,10 +112,11 @@ async function seed(ctx, trial) {
 
 async function preload(events, trial) {
 	const past = trial.base - trial.active;
+	const turnEvery = trial.turnEvery ?? 40;
 	for (let i = 0; i < trial.base; i++) {
-		if ((i < past && i % 40 === 0) || i === past) events.start();
+		if ((i < past && i % turnEvery === 0) || i === past) events.start();
 		events.run();
-		if (i < past && ((i + 1) % 40 === 0 || i + 1 === past)) events.end();
+		if (i < past && ((i + 1) % turnEvery === 0 || i + 1 === past)) events.end();
 		if (i % 100 === 0) await wait(1);
 	}
 	if (!trial.active) events.start();

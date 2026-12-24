@@ -19,5 +19,11 @@ export function createOptions(React: typeof import("react")) {
 		const stream = React.useMemo(() => createStream(source, settings), [source, settings]);
 		return React.useSyncExternalStore(stream.subscribe, stream.getSnapshot);
 	}
-	return { Panel: createPanel(React), useOptions, useStream };
+	return {
+		Panel: createPanel(React),
+		useOptions,
+		useStream,
+		subscribe: preferences.subscribe,
+		getSnapshot: preferences.getSnapshot,
+	};
 }

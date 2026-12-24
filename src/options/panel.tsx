@@ -19,6 +19,7 @@ const labels = {
 	adaptive: ["Reduce preloading on lag", "卡顿时减少预载"],
 	threshold: ["Lag threshold (ms)", "延迟阈值（毫秒）"],
 	autoReturn: ["Return to Chat on render error", "渲染出错时返回原版"],
+	historyWindow: ["Load a turn-centered history window", "按轮次窗口按需加载历史"],
 } satisfies Record<keyof Settings, [string, string]>;
 
 /** Bind each label to one control, including when multiple tabs are open. */

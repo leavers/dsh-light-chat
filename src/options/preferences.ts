@@ -17,6 +17,7 @@ export const defaults = {
 	idleFold: false,
 	media: true,
 	autoReturn: false,
+	historyWindow: true,
 };
 /** A complete snapshot, including opt-in display changes. */
 export type Settings = typeof defaults;
@@ -36,6 +37,7 @@ export const presets = {
 		adaptive: false,
 		idleFold: false,
 		autoReturn: false,
+		historyWindow: false,
 	},
 } satisfies Record<string, Partial<Settings>>;
 

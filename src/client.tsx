@@ -1,5 +1,7 @@
 import type { ComponentType, ReactNode } from "react";
 import { follow, type Registry, view } from "./compat.ts";
+import { installNativeHistory } from "./native/history.ts";
+import { installNativeLeaves } from "./native/leaf.tsx";
 import { createOptions } from "./options/index.ts";
 import { available, type Protection, safeToLeave } from "./view/guards.ts";
 import { createReader, type ReaderHost } from "./view/reader.tsx";
@@ -18,7 +20,13 @@ type Context = ReaderHost &
 		};
 		slots: {
 			inject(name: string, fn: () => () => void): void;
-			register(options: unknown, View: ComponentType<{ sessionId: string }>): () => void;
+			register<P>(options: unknown, View: ComponentType<P>): () => void;
+			entriesOfSlot(key: string): readonly {
+				module?: string;
+				options?: { id?: string; key?: string; priority?: number };
+				component?: ComponentType<Record<string, unknown>>;
+			}[];
+			subscribe(key: string, notify: () => void): () => void;
 		};
 		effect(fn: () => () => void): void;
 	};
@@ -95,7 +103,7 @@ function register(ctx: Context, React: Api) {
 	const Boundary = createBoundary(React);
 	ctx.slots.inject(view, () =>
 		follow(ctx, () =>
-			ctx.slots.register(
+			ctx.slots.register<{ sessionId: string }>(
 				{ name: view, id, order: 1, locale: id, label: () => t("label") },
 				({ sessionId }) => {
 					const root = React.useRef<HTMLElement>(null);
@@ -132,6 +140,8 @@ function register(ctx: Context, React: Api) {
 			),
 		),
 	);
+	installNativeHistory(ctx, React, options);
+	ctx.effect(() => installNativeLeaves(ctx, React, options));
 }
 /** The host supplies React to all registered client modules. */
 interface Loader {

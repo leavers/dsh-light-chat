@@ -1,5 +1,5 @@
 [common]
-excludes = [".agents/", "node_modules/", "dist/", ".venv/"]
+excludes = [".agents/", "node_modules/", "dist/", ".venv/", "experiments/"]
 
 [directory-structure]
 max-code-files = 10
