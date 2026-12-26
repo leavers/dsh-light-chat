@@ -1,0 +1,33 @@
+# Project configuration for code-health (`.code-health.toml`).
+
+[common]
+excludes = [
+  ".agents/",
+  "node_modules/",
+  "dist/",
+  ".venv/",
+  "experiments/",
+]
+
+[comment-coverage]
+excludes = ["tests/**"]
+
+[directory-structure]
+max-code-files = 10
+# Non-source files excluded from module counting.
+ignored-files = [
+  "README.md",
+  "AGENTS.md",
+  "LICENSE",
+  ".gitignore",
+  "package.json",
+  "pnpm-lock.yaml",
+  "tsconfig.json",
+  "biome.json",
+]
+singleton-excludes = [
+  "/.github/workflows/",
+  "/docs/",
+  "/tests/perf/",
+  "/tests/support/",
+]
